@@ -3,6 +3,7 @@ DROP TABLE IF EXISTS product;
 
 CREATE TABLE list (
     list_url varchar(255),
+    list_owner varchar(255),
     finished boolean DEFAULT FALSE,
     PRIMARY KEY (list_url)
 );
