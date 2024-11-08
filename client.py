@@ -1,14 +1,13 @@
 import zmq
 from database_controller import DatabaseController
+from cli import MyCli
 import argparse
 
-
 def main(port):
-    # Create a local database for each client
+    ##Create Local Database for each client
     db_controller = DatabaseController(port)
-    db_controller.create_database()
-
-
+    cli = MyCli(db_controller)
+    cli.cmdloop()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Start the Product Manager App with a specified port.")
@@ -16,4 +15,3 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     main(args.port)
-    

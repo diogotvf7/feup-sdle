@@ -1,126 +1,72 @@
-import sqlite3
-import os
+import redis
 
 class DatabaseController:
-    def __init__(self, port, sql_file_path='database/schema.sql'):
-        self.port = port
-        self.db_file_path = f'database/local/database_{port}.db'
-        self.sql_file_path = sql_file_path
-
-    # Create Operations
-    def create_database(self):
-        if not os.path.exists(self.db_file_path):
-            with sqlite3.connect(self.db_file_path) as con:
-                with open(self.sql_file_path, 'r') as sql_file:
-                    sql_script = sql_file.read()
-                try:
-                    con.executescript(sql_script)
-                    print(f"Database created successfully at {self.db_file_path}")
-                except sqlite3.Error as e:
-                    print(f"An error occurred: {e}")
+    def __init__(self, port):
+        self.redis = redis.StrictRedis(host='localhost', port=6379, db=0, decode_responses=True)
+        self.client_namespace = f"client:{port}:"
+        print("Your namespace is: " + self.client_namespace)
 
     def create_list(self, list_url):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('INSERT INTO list (list_url, list_owner) VALUES (?,?)', (list_url, self.port))
-            except sqlite3.IntegrityError:
-                print(f"List with URL {list_url} already exists.")
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
+        list_key = self.client_namespace + f"list:{list_url}"
+        self.redis.hset(list_key, "finished", int(False))
+        self.redis.sadd(self.client_namespace + "lists", list_url)
 
-    def add_product(self, list_url, quantity, product_name):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('INSERT INTO product (product_name, quantity, list_url) VALUES (?, ?, ?)', 
-                            (product_name, quantity, list_url))
-            except sqlite3.IntegrityError:
-                print(f"Product '{product_name}' already exists in the list '{list_url}'.")
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
+    def add_product(self, list_url, product_name, quantity):
+        list_key = self.client_namespace + f"list:{list_url}"
+        product_key = list_key + f":product:{product_name}"
+        self.redis.hset(product_key, "quantity", quantity)
+        self.redis.sadd(list_key + ":product_list", product_name)
 
-    # Read Operations
-    def read_list(self, url):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('SELECT * FROM list WHERE list_url = ?', (url,))
-                return cur.fetchall()
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
-                return []
-        
-    def read_lists(self):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('SELECT * FROM list')
-                return cur.fetchall()
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
-                return []
+    def update_list_status(self, list_url, finished):
+        list_key = self.client_namespace + f"list:{list_url}"
+        self.redis.hset(list_key, "finished", int(finished))
 
-    def read_product(self, product_name):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('SELECT * FROM product WHERE product_name = ?', (product_name,))
-                return cur.fetchall()
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
-                return []
+    def get_products(self, list_url):
+        list_key = self.client_namespace + f"list:{list_url}"
+        product_names = self.redis.smembers(list_key + ":product_list")
 
-    def read_list_products(self, url):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('SELECT product_name, quantity FROM product WHERE list_url = ?', (url,))
-                return cur.fetchall()
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
-                return []
+        products_quantity = {}
+        for name in product_names:
+            product_key = list_key + f":product:{name}"
+            quantity = self.redis.hget(product_key, "quantity")
+            if quantity is not None:
+                products_quantity[name] = int(quantity)
+    
+        return products_quantity
 
-    # Delete Operations
-    def delete_product_from_list(self, url, product_name):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('DELETE FROM product WHERE list_url = ? AND product_name = ?', (url, product_name))
-                con.commit()
-                if cur.rowcount == 0:
-                    print(f"No product found with name '{product_name}' in list '{url}'.")
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
+    def get_list_info(self, list_url):
+        list_key = self.client_namespace + f"list:{list_url}"
+        return self.redis.hgetall(list_key)
 
-    def delete_list(self, url):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('SELECT list_owner FROM list WHERE list_url = ?', (url,))
-                result = cur.fetchone()
-                if result is None:
-                    print(f"No list found with URL '{url}'.")
-                    return
-                list_owner = result[0]
-                if list_owner != self.port:
-                    print(f"You do not have permission to delete this list. Owner is '{list_owner}', not '{self.port}'.")
-                    return
-                cur.execute('DELETE FROM list WHERE list_url = ? AND list_owner = ?', (url, self.port))
-                con.commit()
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
+    def delete_product(self, list_url, product_name):
+        list_key = self.client_namespace + f"list:{list_url}"
+        product_key = list_key + f":product:{product_name}"
+        self.redis.delete(product_key)
+        self.redis.srem(list_key + ":product_list", product_name)
 
+    def delete_list(self, list_url):
+        list_key = self.client_namespace + f"list:{list_url}"
+        product_names = self.redis.smembers(list_key + ":product_list")
+        for product_name in product_names:
+            self.delete_product(list_url, product_name)
+        self.redis.delete(list_key)
+        self.redis.srem(self.client_namespace + "lists", list_url)
 
-    # Update Operations
-    def update_product_quantity(self, url, product_name, new_quantity):
-        with sqlite3.connect(self.db_file_path) as con:
-            cur = con.cursor()
-            try:
-                cur.execute('UPDATE product SET quantity = ? WHERE product_name = ? AND list_url = ?', 
-                            (new_quantity, product_name, url))
-                con.commit()
-                if cur.rowcount == 0:
-                    print(f"No product found with name '{product_name}' in list '{url}' to update.")
-            except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
+    def update_product_quantity(self, list_url, product_name, quantity):
+        list_key = self.client_namespace + f"list:{list_url}"
+        product_names = self.redis.smembers(list_key + ":product_list")
+        for name in product_names:
+            if(name == product_name):
+                product_key = list_key + f":product:{product_name}"
+                self.redis.hset(product_key, "quantity", quantity)
+                return True
+        return False
+
+    def get_all_lists(self):
+        created_lists = self.redis.smembers(self.client_namespace + "lists")
+        joined_lists = self.redis.smembers(self.client_namespace + "joined_lists")
+        return created_lists.union(joined_lists)
+
+    def join_list(self, list_url):
+        self.redis.sadd(self.client_namespace + "joined_lists", list_url)
+
