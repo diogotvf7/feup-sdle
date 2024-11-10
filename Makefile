@@ -1,9 +1,9 @@
 REDIS_CMD = redis-server
-CLIENT_CMD = python3 client.py
+CLIENT_CMD = python src/client/client.py
 
 PORTS = 5500
 
-all: start_redis start_clients
+all: start_clients
 
 start_redis:
 	@echo "Starting Redis server..."

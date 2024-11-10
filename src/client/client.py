@@ -1,51 +1,16 @@
 import zmq
-import datetime
-import os
+import database.database_controller as db
+from gui.cli import MyCli
+import argparse
 
-
-menu = """
-Product DynaManager
-1. Create List
-2. Add Product
-3. Read products
-"""
-
-def main():
-    # Create a ZeroMQ context
-    context = zmq.Context()
-
-    # Create a REQ (Request) socket to communicate with the server
-    socket = context.socket(zmq.REQ)
-    socket.connect("tcp://localhost:3000")
-
-    lists = []
-
-    while True:
-        os.system("clear")
-        print(menu)
-        choice = input("Enter choice: ")
-        if choice == "1":
-            list_name = input("Enter list name: ")
-            lists.append(list_name)
-            socket.send_string(f"+l {list_name}")
-        elif choice == "2":
-            list_name = input(f"""{lists}
-Enter list name: """)
-            name = input("Enter product name: ")
-            quantity = input("Enter product quantity: ")
-            socket.send_string(f"+p {list_name} {name} {quantity}")
-        elif choice == "3":
-            list_name = input(f"""{lists}
-                              Enter list name: """)
-            socket.send_string(f"rp {list_name}")
-        else:
-            print("Invalid choice")
-            continue
-
-        # Wait for the server's reply
-        # message = socket.recv_string()
-        # print(f"Client received: {message}")
-
+def main(port):
+    db_controller = db.DatabaseController(port)
+    cli = MyCli(db_controller)
+    cli.cmdloop()
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Start the Product Manager App with a specified port.")
+    parser.add_argument("--port", type=int, default=5500, help="Port number to use for the app")
+    args = parser.parse_args()
+
+    main(args.port)

@@ -20,13 +20,14 @@ class MyCli(cmd.Cmd):
             return None
         return parsed_args
 
+    ##CHECKED
     def do_create_list(self, args):
         """Create a new list. Usage: create_list <list_url>"""
         parsed_args = self._parse_args(args, 1)
         if parsed_args:
             list_url = parsed_args[0]
             try:
-                self.db_controller.create_list(list_url)
+                self.db_controller.add_list(list_url)
                 print(f"List '{list_url}' successfully created.")
             except Exception as e:
                 self._display_error(str(e))
@@ -37,7 +38,7 @@ class MyCli(cmd.Cmd):
         if parsed_args:
             list_url = parsed_args[0]
             try:
-                self.db_controller.join_list(list_url)
+                self.db_controller.add_list(list_url)
                 print(f"Successfully joined list '{list_url}'.")
             except Exception as e:
                 self._display_error(str(e))
@@ -45,7 +46,7 @@ class MyCli(cmd.Cmd):
     def do_get_my_lists(self, _):
         """Retrieve all lists you've created or joined."""
         try:
-            lists = self.db_controller.get_all_lists()
+            lists = self.db_controller.read_lists()
             print("Your lists:", lists)
         except Exception as e:
             self._display_error(str(e))
@@ -81,9 +82,9 @@ class MyCli(cmd.Cmd):
         if parsed_args:
             list_url = parsed_args[0]
             try:
-                list_info = self.db_controller.get_list_info(list_url)
-                products = self.db_controller.get_products(list_url)
-                print(f"Information from list '{list_url}':\n{list_info}\n{products}")
+                list_info = "False" if self.db_controller.read_list_info(list_url) == 0 else "True"
+                products = self.db_controller.read_list_products(list_url)
+                print(f"Information from list '{list_url}':\nFinished: {list_info}\n{products}")
             except Exception as e:
                 self._display_error(str(e))
 
@@ -119,7 +120,7 @@ class MyCli(cmd.Cmd):
             product_name = parsed_args[1]
             quantity = parsed_args[2]
             try:
-                if(self.db_controller.update_product_quantity(list_url, product_name, quantity))
+                if(self.db_controller.update_product_quantity(str(list_url), str(product_name), int(quantity))):
                     print(f"Product '{product_name}' successfully updated from list '{list_url}' to quantity '{quantity}")
                 else:
                     self._display_error("Product not found in the list provided")
