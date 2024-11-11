@@ -74,7 +74,7 @@ class DatabaseController:
                 raise Exception(f"An error occurred: {e}") from e
 
     # Delete Operations
-    def delete_product_from_list(self, url, product_name):
+    def delete_product(self, url, product_name):
         with sqlite3.connect(self.db_file_path) as con:
             cur = con.cursor()
             try:
@@ -113,5 +113,12 @@ class DatabaseController:
                 con.commit()
                 return True
             except sqlite3.Error as e:
-                print(f"An error occurred: {e}")
+                raise Exception(f"An error occurred: {e}") from e
+            
+    def update_list_status(self, url, status):
+        with sqlite3.connect(self.db_file_path) as con:
+            cur = con.cursor()
+            try:
+                cur.execute('UPDATE list SET finished = ? where list_url = ?', (status, url))
+            except sqlite3.Error as e:
                 raise Exception(f"An error occurred: {e}") from e

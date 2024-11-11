@@ -1,5 +1,5 @@
 REDIS_CMD = redis-server
-CLIENT_CMD = python src/client/client.py
+CLIENT_CMD = python3 src/client/client.py
 
 PORTS = 5500
 
