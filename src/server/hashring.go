@@ -15,10 +15,10 @@ import (
 // 5. The data is stored or retrieved from the node that is found
 
 /*
-HashRing struct
-This implementation abstracts the actual server from its hashed position
-on the ring making it easier to add and remove servers from the ring
-*/
+ * HashRing struct
+ * This implementation abstracts the actual server from its hashed position
+ * on the ring making it easier to add and remove servers from the ring
+ */
 type HashRing struct {
 	servers      map[string]*Server
 	sortedKeys   []int
@@ -37,7 +37,7 @@ func NewHashRing(replicas int) *HashRing {
 
 func (hr *HashRing) AddServer(server *Server) {
 	for i := 0; i < hr.replicas; i++ {
-		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
+		replicaKey := fmt.Sprintf("%s-%d", server.Socket.URL, i)
 		hash := hash(replicaKey)
 
 		hr.servers[replicaKey] = server
@@ -51,11 +51,11 @@ func (hr *HashRing) AddServer(server *Server) {
 
 func (hr *HashRing) RemoveServer(server *Server) {
 	for i := 0; i < hr.replicas; i++ {
-		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
+		replicaKey := fmt.Sprintf("%s-%d", server.Socket.URL, i)
 		hash := hash(replicaKey)
 		delete(hr.serversByKey, hash)
 	}
-	delete(hr.servers, server.URL)
+	delete(hr.servers, server.Socket.URL)
 
 	hr.sortedKeys = []int{}
 	for key := range hr.serversByKey {

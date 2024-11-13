@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"sync"
 
@@ -9,19 +8,19 @@ import (
 )
 
 type Server struct {
-	Port     int
-	URL      string
+	Socket   *Socket
 	Database *Database
 	Message  string
 	Mutex    sync.Mutex
 }
 
 func NewServer(port int) *Server {
-	var URL string = fmt.Sprintf("tcp://localhost:%d", port)
+	var socket *Socket = NewSocket(port, zmq4.REP)
+	var database *Database = NewDatabase(port + 2000)
 
 	return &Server{
-		Port: port,
-		URL:  URL,
+		Socket:   socket,
+		Database: database,
 	}
 }
 
@@ -37,30 +36,13 @@ func (s *Server) Receive() string {
 	return s.Message
 }
 
-func create_socket(URL string, t zmq4.Type) *zmq4.Socket {
-	server, err := zmq4.NewSocket(t)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	err = server.Bind(URL)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	log.Printf(" - Socket opened at %s", URL)
-
-	return server
-}
-
 func (s *Server) Run() {
-	socket := create_socket(s.URL, zmq4.REP)
-	defer socket.Close()
-
-	db := NewDatabase(s.Port + 2000)
+	s.Socket.socket_bind()
+	defer s.Socket.socket_close()
 
 	for {
-		m, err := socket.Recv(0)
+		m, err := s.Socket.comm.Recv(0)
+		log.Print("Message: ", m)
 		if err != nil {
 			log.Print("Error receiving message")
 			log.Fatal(err)
@@ -68,6 +50,6 @@ func (s *Server) Run() {
 		}
 
 		log.Printf(" - Request received: %s", m)
-		ConsumeMessage(db, m)
+		ConsumeMessage(s.Database, m)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os/exec"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -29,6 +30,13 @@ type Database struct {
 }
 
 func NewDatabase(port int) *Database {
+	cmd := exec.Command("redis-server", "--port", fmt.Sprintf("%d", port))
+	if err := cmd.Start(); err != nil {
+		log.Fatal(err)
+	}
+
+	log.Printf(" - Redis serviced opened at %s", fmt.Sprintf("localhost:%d", port))
+
 	ctx := context.Background()
 	client := redis.NewClient(&redis.Options{
 		Addr:     fmt.Sprintf("localhost:%d", port),
@@ -42,13 +50,16 @@ func NewDatabase(port int) *Database {
 	}
 
 	clientNamespace := fmt.Sprintf("client:%d:", port)
-	fmt.Println("Your namespace is: " + clientNamespace)
 
 	return &Database{
 		client:          client,
 		clientNamespace: clientNamespace,
 		ctx:             ctx,
 	}
+}
+
+func (dc *Database) Close() {
+	dc.client.Close()
 }
 
 func (dc *Database) CreateList(listURL string) {
