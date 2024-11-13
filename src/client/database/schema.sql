@@ -16,4 +16,3 @@ CREATE TABLE product (
     PRIMARY KEY (product_name),
     FOREIGN KEY (list_url) REFERENCES list (list_url) ON DELETE CASCADE
 );
-
