@@ -1,0 +1,8 @@
+{
+    "files.associations": {
+        "*.tcc": "cpp",
+        "compare": "cpp",
+        "random": "cpp",
+        "format": "cpp"
+    }
+}
