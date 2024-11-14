@@ -1,7 +1,10 @@
 package main
 
-func main() {
-	server := NewServer(3000)
+import (
+	"sdle/src/server/server"
+)
 
+func main() {
+	server := server.NewServer(3000)
 	server.Run()
 }

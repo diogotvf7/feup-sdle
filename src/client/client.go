@@ -25,7 +25,7 @@ func main() {
 	defer context.Term()
 
 	sqlFilePath := "src/client/database/schema.sql"
-	dbController, err := database.NewDatabaseController(*port, sqlFilePath)
+	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
 	if err != nil {
 		fmt.Println("Error initializing database:", err)
 		os.Exit(1)

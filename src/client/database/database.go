@@ -15,8 +15,15 @@ type DatabaseController struct {
 	SqlFilePath string
 }
 
-func NewDatabaseController(port int, sqlFilePath string) (*DatabaseController, error) {
-	dbFilePath := fmt.Sprintf("src/client/database/locals/database_%d.db", port)
+func NewDatabaseController(port int, sqlFilePath string, isClient bool) (*DatabaseController, error) {
+	var dbFilePath string
+
+	if isClient {
+		dbFilePath = fmt.Sprintf("src/client/database/locals/database_%d.db", port)
+	} else {
+		dbFilePath = fmt.Sprintf("src/server/database/database_%d.db", port)
+	}
+
 	controller := &DatabaseController{
 		Port:        port,
 		DbFilePath:  dbFilePath,

@@ -1,9 +1,12 @@
-package main
+package server
 
 import (
 	"fmt"
 	"log"
+	"os"
 	"sync"
+
+	"sdle/src/client/database"
 
 	"github.com/pebbe/zmq4"
 )
@@ -11,13 +14,13 @@ import (
 type Server struct {
 	Port     int
 	URL      string
-	Database *Database
+	Database *database.DatabaseController
 	Message  string
 	Mutex    sync.Mutex
 }
 
 func NewServer(port int) *Server {
-	var URL string = fmt.Sprintf("tcp://localhost:%d", port)
+	var URL string = fmt.Sprintf("tcp://127.0.0.1:%d", port)
 
 	return &Server{
 		Port: port,
@@ -40,11 +43,13 @@ func (s *Server) Receive() string {
 func create_socket(URL string, t zmq4.Type) *zmq4.Socket {
 	server, err := zmq4.NewSocket(t)
 	if err != nil {
+		fmt.Println("Error 1")
 		log.Fatal(err)
 	}
 
 	err = server.Bind(URL)
 	if err != nil {
+		fmt.Printf("Error binding to %s: %v\n", URL, err)
 		log.Fatal(err)
 	}
 
@@ -54,12 +59,17 @@ func create_socket(URL string, t zmq4.Type) *zmq4.Socket {
 }
 
 func (s *Server) Run() {
+
 	socket := create_socket(s.URL, zmq4.REP)
 	defer socket.Close()
 
-	db := NewDatabase(s.Port + 2000)
+	_, err := database.NewDatabaseController(s.Port+2000, "src/client/database/schema.sql", false)
+	if err != nil {
+		fmt.Println("Error initializing database:", err)
+		os.Exit(1)
+	}
 
-	for {
+	/* for {
 		m, err := socket.Recv(0)
 		if err != nil {
 			log.Print("Error receiving message")
@@ -69,5 +79,6 @@ func (s *Server) Run() {
 
 		log.Printf(" - Request received: %s", m)
 		ConsumeMessage(db, m)
-	}
+	} */
+
 }
