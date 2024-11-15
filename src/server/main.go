@@ -1,10 +1,12 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+)
 
 func main() {
-	// server := NewServer(3000)
-	// server.Run()
+	server := NewServer(3000)
+	server.Run()
 
 	awset1 := NewAWSet("Server 1")
 	awset2 := NewAWSet("Server 2")

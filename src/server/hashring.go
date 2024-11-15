@@ -37,7 +37,7 @@ func NewHashRing(replicas int) *HashRing {
 
 func (hr *HashRing) AddServer(server *Server) {
 	for i := 0; i < hr.replicas; i++ {
-		replicaKey := fmt.Sprintf("%s-%d", server.Socket.URL, i)
+		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
 		hash := hash(replicaKey)
 
 		hr.servers[replicaKey] = server
@@ -51,11 +51,11 @@ func (hr *HashRing) AddServer(server *Server) {
 
 func (hr *HashRing) RemoveServer(server *Server) {
 	for i := 0; i < hr.replicas; i++ {
-		replicaKey := fmt.Sprintf("%s-%d", server.Socket.URL, i)
+		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
 		hash := hash(replicaKey)
 		delete(hr.serversByKey, hash)
 	}
-	delete(hr.servers, server.Socket.URL)
+	delete(hr.servers, server.URL)
 
 	hr.sortedKeys = []int{}
 	for key := range hr.serversByKey {

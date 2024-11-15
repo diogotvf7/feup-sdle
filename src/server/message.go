@@ -1,12 +1,5 @@
 package main
 
-import (
-	"fmt"
-	"log"
-	"strconv"
-	"strings"
-)
-
 /*
  *  i  | Operation                | Arguments                                          |  Type  |  Code
  *  ---|--------------------------|----------------------------------------------------|--------|---------
@@ -30,34 +23,34 @@ import (
 // 	finished    bool
 // }
 
-func ConsumeMessage(database *Database, message string) {
-	parts := strings.Fields(message)
-	operation := parts[0]
-	args := parts[1:]
+// func ConsumeMessage(database *Database, message string) {
+// 	parts := strings.Fields(message)
+// 	operation := parts[0]
+// 	args := parts[1:]
 
-	switch operation {
-	case "+l": // CreateList
-		listURL := args[0]
+// 	switch operation {
+// 	case "+l": // CreateList
+// 		listURL := args[0]
 
-		log.Printf("- List created at: %s", listURL)
-		database.CreateList(listURL)
+// 		log.Printf("- List created at: %s", listURL)
+// 		database.CreateList(listURL)
 
-	case "+p": // AddProduct
-		listURL := args[0]
-		productName := args[1]
-		quantity, _ := strconv.Atoi(args[2])
+// 	case "+p": // AddProduct
+// 		listURL := args[0]
+// 		productName := args[1]
+// 		quantity, _ := strconv.Atoi(args[2])
 
-		log.Printf(" - Added %dx%s to list '%s'", quantity, productName, listURL)
-		database.AddProduct(listURL, productName, quantity)
+// 		log.Printf(" - Added %dx%s to list '%s'", quantity, productName, listURL)
+// 		database.AddProduct(listURL, productName, quantity)
 
-	case "rp": // GetProducts
-		listURL := args[0]
+// 	case "rp": // GetProducts
+// 		listURL := args[0]
 
-		products := database.GetProducts(listURL)
-		log.Printf(` - Read products of '%s':`, listURL)
-		log.Println(products)
+// 		products := database.GetProducts(listURL)
+// 		log.Printf(` - Read products of '%s':`, listURL)
+// 		log.Println(products)
 
-	default:
-		fmt.Println("Unknown operation:", operation)
-	}
-}
+// 	default:
+// 		fmt.Println("Unknown operation:", operation)
+// 	}
+// }
