@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"sdle/src/client/cli"
-	"sdle/src/client/database"
+	"sdle/src/database"
 
 	"github.com/manifoldco/promptui"
 	"github.com/pebbe/zmq4"

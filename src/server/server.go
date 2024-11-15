@@ -2,11 +2,10 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 	"sync"
 
-	"sdle/src/client/database"
+	"sdle/src/database"
 
 	"github.com/pebbe/zmq4"
 )
@@ -15,6 +14,7 @@ type Server struct {
 	Port     int
 	URL      string
 	Database *database.DatabaseController
+	Socket   *Socket
 	Message  string
 	Mutex    sync.Mutex
 }
@@ -26,6 +26,10 @@ func NewServer(port int) *Server {
 		Port: port,
 		URL:  URL,
 	}
+}
+
+func (s *Server) AddSocket(t zmq4.Type) {
+	s.Socket = NewSocket(s.URL, t)
 }
 
 func (s *Server) Send(message string) {
@@ -40,28 +44,9 @@ func (s *Server) Receive() string {
 	return s.Message
 }
 
-func create_socket(URL string, t zmq4.Type) *zmq4.Socket {
-	server, err := zmq4.NewSocket(t)
-	if err != nil {
-		fmt.Println("Error 1")
-		log.Fatal(err)
-	}
-
-	err = server.Bind(URL)
-	if err != nil {
-		fmt.Printf("Error binding to %s: %v\n", URL, err)
-		log.Fatal(err)
-	}
-
-	log.Printf(" - Socket opened at %s", URL)
-
-	return server
-}
-
 func (s *Server) Run() {
-
-	socket := create_socket(s.URL, zmq4.REP)
-	defer socket.Close()
+	s.Socket.Bind()
+	defer s.Socket.Close()
 
 	_, err := database.NewDatabaseController(s.Port+2000, "src/client/database/schema.sql", false)
 	if err != nil {

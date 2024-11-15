@@ -1,34 +1,29 @@
 package main
 
 import (
-	"fmt"
 	"log"
 
 	"github.com/pebbe/zmq4"
 )
 
 type Socket struct {
-	Port int
 	URL  string
 	comm *zmq4.Socket
 }
 
-func NewSocket(port int, t zmq4.Type) *Socket {
-	var URL string = fmt.Sprintf("tcp://localhost:%d", port)
-
+func NewSocket(URL string, t zmq4.Type) *Socket {
 	comm, err := zmq4.NewSocket(t)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	return &Socket{
-		Port: port,
 		URL:  URL,
 		comm: comm,
 	}
 }
 
-func (s *Socket) socket_bind() {
+func (s *Socket) Bind() {
 	err := s.comm.Bind(s.URL)
 	if err != nil {
 		log.Fatal(err)
@@ -37,6 +32,6 @@ func (s *Socket) socket_bind() {
 	log.Printf(" - Socket listening %s", s.URL)
 }
 
-func (s *Socket) socket_close() {
+func (s *Socket) Close() {
 	s.comm.Close()
 }

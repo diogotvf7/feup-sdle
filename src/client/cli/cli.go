@@ -2,7 +2,7 @@ package cli
 
 import (
 	"fmt"
-	"sdle/src/client/database"
+	"sdle/src/database"
 	"strconv"
 	"strings"
 )

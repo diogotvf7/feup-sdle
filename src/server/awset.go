@@ -7,58 +7,73 @@ import (
 	"github.com/google/uuid"
 )
 
-type LI struct {
-	name     string
-	quantity int
+type Item struct {
+	name    string
+	Counter *PNCounter
+	dot     Dot
 }
 
-type Node struct {
-	ID   string
-	data LI
-	dot  Dot
+type ShoppingList struct { // Causal AWSet
+	Name    string
+	Replica string
+	nodes   map[string]Item
+	cc      *CC
 }
 
-type AWSet struct {
-	name  string
-	ID    string
-	nodes map[string]Node
-	cc    *CC
-}
+func NewAWSet(name string) *ShoppingList {
+	replica := uuid.New().String()
 
-func NewAWSet(name string) *AWSet {
-	ID := uuid.New().String()
-	return &AWSet{
-		name:  name,
-		ID:    ID,
-		nodes: make(map[string]Node),
-		cc:    NewCasualContext(ID),
+	return &ShoppingList{
+		Name:    name,
+		Replica: replica,
+		nodes:   make(map[string]Item),
+		cc:      NewCasualContext(replica),
 	}
 }
 
-func (s *AWSet) Add(data LI) {
+func (s *ShoppingList) Add(name string, quantity int) {
 	next := s.cc.Next()
-	node := Node{
-		ID:   next.ID,
-		data: data,
-		dot:  next,
+	item := Item{
+		name:    name,
+		Counter: NewPNCounter(quantity),
+		dot:     next,
 	}
-	s.nodes[node.data.name] = node
+	s.nodes[item.name] = item
 }
 
-func (s *AWSet) Remove(ID string) {
-	delete(s.nodes, ID)
+func (s *ShoppingList) Remove(key string) {
+	delete(s.nodes, key)
 }
 
-func (s *AWSet) Elements() []LI {
-	elements := []LI{}
+func (s *ShoppingList) Increment(key string) {
+	if _, ok := s.nodes[key]; ok {
+		s.nodes[key].Counter.Inc(s.Replica)
+	}
+}
+
+func (s *ShoppingList) Decrement(key string) {
+	if _, ok := s.nodes[key]; ok {
+		s.nodes[key].Counter.Dec(s.Replica)
+	}
+}
+
+func (s *ShoppingList) Quantity(key string) int {
+	if _, ok := s.nodes[key]; ok {
+		return s.nodes[key].Counter.Value()
+	}
+	return 0
+}
+
+func (s *ShoppingList) Elements() []Item {
+	elements := []Item{}
 	for _, node := range s.nodes {
-		elements = append(elements, node.data)
+		elements = append(elements, node)
 	}
 	return elements
 }
 
-func (s *AWSet) Merge(other *AWSet) {
-	nodes := reunion([]map[string]Node{
+func (s *ShoppingList) Merge(other *ShoppingList) {
+	nodes := reunion([]map[string]Item{
 		intersect(s.nodes, other.nodes),
 		f(s.nodes, other.cc),
 		f(other.nodes, s.cc),
@@ -67,8 +82,8 @@ func (s *AWSet) Merge(other *AWSet) {
 	s.cc.Merge(other.cc)
 }
 
-func f(nodes map[string]Node, causality *CC) map[string]Node {
-	nn := make(map[string]Node)
+func f(nodes map[string]Item, causality *CC) map[string]Item {
+	nn := make(map[string]Item)
 
 	for i, n := range nodes {
 		if !causality.Contains(n.dot) {
@@ -79,8 +94,8 @@ func f(nodes map[string]Node, causality *CC) map[string]Node {
 	return nn
 }
 
-func intersect(a map[string]Node, b map[string]Node) map[string]Node {
-	nn := make(map[string]Node)
+func intersect(a map[string]Item, b map[string]Item) map[string]Item {
+	nn := make(map[string]Item)
 
 	for i, n := range a {
 		if _, ok := b[i]; ok {
@@ -91,8 +106,8 @@ func intersect(a map[string]Node, b map[string]Node) map[string]Node {
 	return nn
 }
 
-func reunion(maps []map[string]Node) map[string]Node {
-	nn := make(map[string]Node)
+func reunion(maps []map[string]Item) map[string]Item {
+	nn := make(map[string]Item)
 
 	for _, m := range maps {
 		for i, n := range m {
@@ -103,18 +118,16 @@ func reunion(maps []map[string]Node) map[string]Node {
 	return nn
 }
 
-func (s *AWSet) String() string {
+func (s *ShoppingList) String() string {
 	var sb strings.Builder
 	sb.WriteString("{    \033[91m")
-	sb.WriteString(s.name)
-	sb.WriteString(",   ")
-	sb.WriteString(s.ID)
+	sb.WriteString(s.Replica)
 	sb.WriteString("\033[39m\n")
 	for _, node := range s.nodes {
 		sb.WriteString("     (")
-		sb.WriteString(node.data.name)
+		sb.WriteString(node.name)
 		sb.WriteString(", ")
-		sb.WriteString(fmt.Sprintf("%d", node.data.quantity))
+		sb.WriteString(fmt.Sprintf("%d", node.Counter.Value()))
 		sb.WriteString("),\n")
 	}
 	sb.WriteString("\n     ")
