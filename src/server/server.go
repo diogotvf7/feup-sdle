@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"sdle/src/database"
-
+	"sdle/src/utils"
 	"github.com/pebbe/zmq4"
 )
 
@@ -14,7 +14,7 @@ type Server struct {
 	Port     int
 	URL      string
 	Database *database.DatabaseController
-	Socket   *Socket
+	Socket   *utils.Socket
 	Message  string
 	Mutex    sync.Mutex
 }
@@ -29,7 +29,7 @@ func NewServer(port int) *Server {
 }
 
 func (s *Server) AddSocket(t zmq4.Type) {
-	s.Socket = NewSocket(s.URL, t)
+	s.Socket = utils.NewSocket(s.URL, t)
 }
 
 func (s *Server) Send(message string) {
