@@ -45,7 +45,7 @@ func (hr *HashRing) AddServer(server *Server) {
 
 		hr.sortedKeys = append(hr.sortedKeys, hash)
 	}
-
+	// TODO - adicionar logo no sítio certo
 	sort.Ints(hr.sortedKeys)
 }
 
@@ -83,7 +83,7 @@ func (hr *HashRing) GetServer(key string) *Server {
 	return hr.servers[serverID]
 }
 
-func hash(key string) int {
+func hash(key string) int { // TODO : converter antes para string
 	hash := sha256.New()
 	hash.Write([]byte(key))
 	hashBytes := hash.Sum(nil)

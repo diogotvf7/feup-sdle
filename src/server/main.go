@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"sdle/src/crdts"
+)
 
 func printSeparator() {
 	fmt.Println("\033[92m------------------------------------------------\033[39m")
@@ -10,8 +13,8 @@ func main() {
 	// server := NewServer(3000)
 	// server.Run()
 
-	awset1 := NewAWSet("Server 1")
-	awset2 := NewAWSet("Server 2")
+	awset1 := crdts.NewAWSet("Server 1")
+	awset2 := crdts.NewAWSet("Server 2")
 
 	awset1.Add("Beyblade Pegasus", 3)
 	awset1.Add("Beyblade Aquarius", 1)
