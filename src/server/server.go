@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sync"
 
-	"sdle/src/client/controller"
 	"sdle/src/client/view"
+	"sdle/src/controller"
 	"sdle/src/database"
 	"sdle/src/utils"
 
@@ -15,7 +15,7 @@ import (
 type Server struct {
 	Port       int
 	URL        string
-	Controller controller.CLIController
+	Controller controller.Controller
 	Socket     *utils.Socket
 	Message    string
 	Mutex      sync.Mutex
@@ -34,7 +34,7 @@ func NewServer(port int) (*Server, error) {
 		return nil, fmt.Errorf("failed to initialize view: %w", err)
 	}
 
-	controller, err := controller.NewCLIController(dbController, view)
+	controller, err := controller.NewController(dbController, view)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize controller %w", err)
 	}

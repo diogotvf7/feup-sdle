@@ -4,8 +4,8 @@ import (
 	"flag"
 	"log"
 	"os"
-	"sdle/src/client/controller"
 	"sdle/src/client/view"
+	"sdle/src/controller"
 	"sdle/src/database"
 	"sdle/src/utils"
 	"strings"
@@ -34,7 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	controller, err := controller.NewCLIController(dbController, view)
+	controller, err := controller.NewController(dbController, view)
 	if err != nil {
 		os.Exit(1)
 	}

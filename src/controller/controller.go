@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-type CLIController struct {
+type Controller struct {
 	dbController *database.DatabaseController
 	view         *view.CLIView
 	cart         map[string]*crdts.ShoppingList
 }
 
-func NewCLIController(db *database.DatabaseController, view *view.CLIView) (*CLIController, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView) (*Controller, error) {
 
 	cart := make(map[string]*crdts.ShoppingList)
 
@@ -26,21 +26,21 @@ func NewCLIController(db *database.DatabaseController, view *view.CLIView) (*CLI
 		return nil, fmt.Errorf("failed to initialize controller: %w", err)
 	}
 
-	return &CLIController{
+	return &Controller{
 		dbController: db,
 		view:         view,
 		cart:         cart,
 	}, nil
 }
 
-func (c *CLIController) doesListExist(listName string) bool {
+func (c *Controller) doesListExist(listName string) bool {
 	if _, exists := c.cart[listName]; exists {
 		return true
 	}
 	return false
 }
 
-func (c *CLIController) addList(args string) {
+func (c *Controller) addList(args string) {
 	parsedArgs, err := utils.ParseArgs(args, 1)
 	if err != nil {
 		c.view.DisplayError(err)
@@ -55,7 +55,7 @@ func (c *CLIController) addList(args string) {
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully", listURL))
 }
 
-func (c *CLIController) getMyLists() {
+func (c *Controller) getMyLists() {
 	lists, err := c.dbController.ReadLists()
 	if err != nil {
 		c.view.DisplayError(err)
@@ -64,7 +64,7 @@ func (c *CLIController) getMyLists() {
 	c.view.DisplayMessage(fmt.Sprintf("Your lists: %v\n", lists))
 }
 
-func (c *CLIController) getListInfo(args string) {
+func (c *Controller) getListInfo(args string) {
 	parsedArgs, err := utils.ParseArgs(args, 1)
 	if err != nil {
 		c.view.DisplayError(err)
@@ -88,7 +88,7 @@ func (c *CLIController) getListInfo(args string) {
 	c.view.DisplayMessage(fmt.Sprintf("Information for list '%s':\nFinished: %s\nProducts: %v\n", listURL, strconv.FormatBool(finishedStatus), products))
 }
 
-func (c *CLIController) addProduct(args string) {
+func (c *Controller) addProduct(args string) {
 
 	parsedArgs, err := utils.ParseArgs(args, 3)
 
@@ -118,7 +118,7 @@ func (c *CLIController) addProduct(args string) {
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' added to list '%s' with quantity %d.\n", productName, listURL, quantity))
 }
 
-func (c *CLIController) deleteProduct(args string) {
+func (c *Controller) deleteProduct(args string) {
 	parsedArgs, err := utils.ParseArgs(args, 2)
 	if err != nil {
 		c.view.DisplayError(err)
@@ -134,7 +134,7 @@ func (c *CLIController) deleteProduct(args string) {
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' successfully deleted from list '%s'.\n", productName, listURL))
 }
 
-func (c *CLIController) changeProdQuantity(args string, isIncrement bool) {
+func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
 	parsedArgs, err := utils.ParseArgs(args, 3)
 	if err != nil {
 		c.view.DisplayError(err)
@@ -188,7 +188,7 @@ func createInitialCart(cart *map[string]*crdts.ShoppingList, db *database.Databa
 }
 
 // Used for Clients
-func (c *CLIController) RunCommand(input string) {
+func (c *Controller) RunCommand(input string) {
 	fields := strings.Fields(input)
 	if len(fields) == 0 {
 		return
