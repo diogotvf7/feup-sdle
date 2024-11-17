@@ -45,15 +45,15 @@ func (s *ShoppingList) Remove(key string) {
 	delete(s.nodes, key)
 }
 
-func (s *ShoppingList) Increment(key string) {
+func (s *ShoppingList) Increment(key string, quantity int) {
 	if _, ok := s.nodes[key]; ok {
-		s.nodes[key].Counter.Inc(s.Replica)
+		s.nodes[key].Counter.Inc(s.Replica, quantity)
 	}
 }
 
-func (s *ShoppingList) Decrement(key string) {
+func (s *ShoppingList) Decrement(key string, quantity int) {
 	if _, ok := s.nodes[key]; ok {
-		s.nodes[key].Counter.Dec(s.Replica)
+		s.nodes[key].Counter.Dec(s.Replica, quantity)
 	}
 }
 
@@ -116,6 +116,10 @@ func reunion(maps []map[string]Item) map[string]Item {
 	}
 
 	return nn
+}
+
+func (item Item) Name() string {
+	return item.name
 }
 
 func (s *ShoppingList) String() string {

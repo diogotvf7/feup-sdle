@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sdle/src/client/controller"
+	"sdle/src/client/view"
+	"sdle/src/database"
 	"strings"
 
-	"sdle/src/client/cli"
-	"sdle/src/database"
-
-	"github.com/manifoldco/promptui"
 	"github.com/pebbe/zmq4"
 )
 
@@ -31,47 +30,41 @@ func main() {
 		os.Exit(1)
 	}
 
-	cli := cli.NewMyCli(dbController)
-	fmt.Println("Welcome to ListManagerCLI. Type 'help' for available commands")
+	view := view.NewCLIView()
+	controller := controller.NewCLIController(dbController, view)
 
+	//TODO: Delete List ? What should be the behavior
 	commands := map[string]string{
-		"create_list":          "create_list <name>",
-		"join_list":            "join_list <name>",
-		"get_my_lists":         "get_my_lists",
-		"add_product":          "add_product <list_name> <product> <quantity>",
-		"update_list_status":   "update_list_status <list_name> <0/1>",
-		"get_list_info":        "get_list_info <list_name>",
-		"delete_list":          "delete_list <list_name>",
-		"delete_product":       "delete_product <list_name> <product_name>",
-		"set_product_quantity": "set_product_quantity <list_name> <product_name> <quantity>",
-		"quit":                 "Exit the CLI",
+		"create_list":             "create_list <name>",
+		"join_list":               "join_list <name>",
+		"get_my_lists":            "get_my_lists",
+		"get_list_info":           "get_list_info <list_name>",
+		"add_product":             "add_product <list_name> <product> <quantity>",
+		"delete_product":          "delete_product <list_name> <product_name>",
+		"increment_prod_quantity": "increment_prod_quantity <list_name> <product_name> <quantity>",
+		"decrement_prod_quantity": "decrement_prod_quantity <list_name> <product_name> <quantity>",
+		"quit":                    "Exit the CLI",
 	}
 
-	prompt := promptui.Prompt{
-		Label: "ListMngr",
-	}
-
+	view.DisplayMessage("Welcome to ListManagerCLI. Type 'help' for available commands.")
 	for {
-		userInput, err := prompt.Run()
+		userInput, err := controller.GetUserInput("ListMngr")
 		if err != nil {
 			if err.Error() == "interrupt" {
-				fmt.Println("\nExiting...")
+				view.DisplayMessage("Exiting...")
 				break
 			}
-			fmt.Println("Error reading input:", err)
-			break
+			view.DisplayError(err)
+			continue
 		}
 
 		userInput = strings.TrimSpace(userInput)
-		if userInput == "quit" {
+		if userInput == "help" {
+			view.DisplayHelp(commands)
+		} else if userInput == "quit" {
 			break
-		} else if userInput == "help" {
-			fmt.Println("Available commands:")
-			for cmd, desc := range commands {
-				fmt.Printf("%s: %s\n", cmd, desc)
-			}
 		} else {
-			cli.RunCommand(userInput)
+			controller.RunCommand(userInput)
 		}
 	}
 }

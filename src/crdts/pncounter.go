@@ -17,8 +17,8 @@ func NewGCounter() *GCounter {
 	return &GCounter{counters: make(map[string]int)}
 }
 
-func (gc *GCounter) Inc(replica string) {
-	gc.counters[replica]++
+func (gc *GCounter) Inc(replica string, quantity int) {
+	gc.counters[replica] += quantity
 }
 
 func (gc *GCounter) Value() int {
@@ -47,13 +47,9 @@ func NewPNCounter(quantity int) *PNCounter {
 	neg := NewGCounter()
 
 	if quantity > 0 {
-		for i := 0; i < quantity; i++ {
-			pos.Inc("init")
-		}
+		pos.Inc("init", quantity)
 	} else if quantity < 0 {
-		for i := 0; i < quantity; i++ {
-			neg.Inc("init")
-		}
+		neg.Inc("init", quantity)
 	}
 
 	return &PNCounter{
@@ -62,12 +58,12 @@ func NewPNCounter(quantity int) *PNCounter {
 	}
 }
 
-func (pnc *PNCounter) Inc(replica string) {
-	pnc.positive.Inc(replica)
+func (pnc *PNCounter) Inc(replica string, quantity int) {
+	pnc.positive.Inc(replica, quantity)
 }
 
-func (pnc *PNCounter) Dec(replica string) {
-	pnc.negative.Inc(replica)
+func (pnc *PNCounter) Dec(replica string, quantity int) {
+	pnc.negative.Inc(replica, quantity)
 }
 
 func (pnc *PNCounter) Value() int {

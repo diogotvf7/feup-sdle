@@ -44,12 +44,12 @@ func main() {
 	fmt.Println(awset1.String())
 	printSeparator()
 
-	awset1.Increment("Beyblade Pegasus")
-	awset1.Increment("Beyblade Pegasus")
-	awset1.Increment("Beyblade Pegasus")
-	awset1.Increment("Beyblade Pegasus")
+	awset1.Increment("Beyblade Pegasus", 1)
+	awset1.Increment("Beyblade Pegasus", 1)
+	awset1.Increment("Beyblade Pegasus", 1)
+	awset1.Increment("Beyblade Pegasus", 1)
 
-	awset2.Decrement("Beyblade Pegasus")
+	awset2.Decrement("Beyblade Pegasus", 1)
 
 	awset1.Merge(awset2)
 
