@@ -5,10 +5,9 @@ import (
 	"sdle/src/client/view"
 	"sdle/src/crdts"
 	"sdle/src/database"
+	"sdle/src/utils"
 	"strconv"
 	"strings"
-
-	"github.com/manifoldco/promptui"
 )
 
 type CLIController struct {
@@ -17,37 +16,21 @@ type CLIController struct {
 	cart         map[string]*crdts.ShoppingList
 }
 
-func NewCLIController(db *database.DatabaseController, view *view.CLIView) *CLIController {
+func NewCLIController(db *database.DatabaseController, view *view.CLIView) (*CLIController, error) {
 
 	cart := make(map[string]*crdts.ShoppingList)
 
 	err := createInitialCart(&cart, db, view)
 	if err != nil {
 		view.DisplayError(err)
+		return nil, fmt.Errorf("failed to initialize controller: %w", err)
 	}
 
 	return &CLIController{
 		dbController: db,
 		view:         view,
 		cart:         cart,
-	}
-}
-
-func (c *CLIController) GetUserInput(promptLabel string) (string, error) {
-	prompt := promptui.Prompt{
-		Label: promptLabel,
-	}
-	return prompt.Run()
-}
-
-func (c *CLIController) parseArgs(args string, expectedCount int) ([]string, error) {
-	parsedArgs := strings.Fields(args)
-	if len(parsedArgs) < expectedCount {
-		return nil, fmt.Errorf("insufficient arguments provided")
-	} else if len(parsedArgs) > expectedCount {
-		return nil, fmt.Errorf("too many arguments provided")
-	}
-	return parsedArgs, nil
+	}, nil
 }
 
 func (c *CLIController) doesListExist(listName string) bool {
@@ -58,7 +41,7 @@ func (c *CLIController) doesListExist(listName string) bool {
 }
 
 func (c *CLIController) addList(args string) {
-	parsedArgs, err := c.parseArgs(args, 1)
+	parsedArgs, err := utils.ParseArgs(args, 1)
 	if err != nil {
 		c.view.DisplayError(err)
 		return
@@ -82,7 +65,7 @@ func (c *CLIController) getMyLists() {
 }
 
 func (c *CLIController) getListInfo(args string) {
-	parsedArgs, err := c.parseArgs(args, 1)
+	parsedArgs, err := utils.ParseArgs(args, 1)
 	if err != nil {
 		c.view.DisplayError(err)
 		return
@@ -107,7 +90,7 @@ func (c *CLIController) getListInfo(args string) {
 
 func (c *CLIController) addProduct(args string) {
 
-	parsedArgs, err := c.parseArgs(args, 3)
+	parsedArgs, err := utils.ParseArgs(args, 3)
 
 	if err != nil {
 		c.view.DisplayError(err)
@@ -136,7 +119,7 @@ func (c *CLIController) addProduct(args string) {
 }
 
 func (c *CLIController) deleteProduct(args string) {
-	parsedArgs, err := c.parseArgs(args, 2)
+	parsedArgs, err := utils.ParseArgs(args, 2)
 	if err != nil {
 		c.view.DisplayError(err)
 		return
@@ -152,7 +135,7 @@ func (c *CLIController) deleteProduct(args string) {
 }
 
 func (c *CLIController) changeProdQuantity(args string, isIncrement bool) {
-	parsedArgs, err := c.parseArgs(args, 3)
+	parsedArgs, err := utils.ParseArgs(args, 3)
 	if err != nil {
 		c.view.DisplayError(err)
 		return
@@ -204,7 +187,7 @@ func createInitialCart(cart *map[string]*crdts.ShoppingList, db *database.Databa
 	return nil
 }
 
-// USED FOR CLIENTS
+// Used for Clients
 func (c *CLIController) RunCommand(input string) {
 	fields := strings.Fields(input)
 	if len(fields) == 0 {

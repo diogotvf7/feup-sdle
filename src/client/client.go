@@ -2,12 +2,12 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"sdle/src/client/controller"
 	"sdle/src/client/view"
 	"sdle/src/database"
+	"sdle/src/utils"
 	"strings"
 
 	"github.com/pebbe/zmq4"
@@ -26,12 +26,18 @@ func main() {
 	sqlFilePath := "src/database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
 	if err != nil {
-		fmt.Println("Error initializing database:", err)
 		os.Exit(1)
 	}
 
-	view := view.NewCLIView()
-	controller := controller.NewCLIController(dbController, view)
+	view, err := view.NewCLIView()
+	if err != nil {
+		os.Exit(1)
+	}
+
+	controller, err := controller.NewCLIController(dbController, view)
+	if err != nil {
+		os.Exit(1)
+	}
 
 	//TODO: Delete List ? What should be the behavior
 	commands := map[string]string{
@@ -48,7 +54,7 @@ func main() {
 
 	view.DisplayMessage("Welcome to ListManagerCLI. Type 'help' for available commands.")
 	for {
-		userInput, err := controller.GetUserInput("ListMngr")
+		userInput, err := utils.GetUserInput("ListMngr")
 		if err != nil {
 			if err.Error() == "interrupt" {
 				view.DisplayMessage("Exiting...")

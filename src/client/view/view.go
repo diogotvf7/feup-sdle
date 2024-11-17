@@ -6,8 +6,8 @@ import (
 
 type CLIView struct{}
 
-func NewCLIView() *CLIView {
-	return &CLIView{}
+func NewCLIView() (*CLIView, error) {
+	return &CLIView{}, nil
 }
 
 func (v *CLIView) DisplayMessage(msg string) {
