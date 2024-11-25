@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
-	"sdle/src/server/server"
 	"sort"
 )
 
@@ -16,12 +15,12 @@ import (
 // 5. The data is stored or retrieved from the node that is found
 
 /*
-HashRing struct
-This implementation abstracts the actual server from its hashed position
-on the ring making it easier to add and remove servers from the ring
-*/
+ * HashRing struct
+ * This implementation abstracts the actual server from its hashed position
+ * on the ring making it easier to add and remove servers from the ring
+ */
 type HashRing struct {
-	servers      map[string]*server.Server
+	servers      map[string]*Server
 	sortedKeys   []int
 	serversByKey map[int]string
 	replicas     int
@@ -29,14 +28,14 @@ type HashRing struct {
 
 func NewHashRing(replicas int) *HashRing {
 	return &HashRing{
-		servers:      make(map[string]*server.Server),
+		servers:      make(map[string]*Server),
 		sortedKeys:   []int{},
 		serversByKey: make(map[int]string),
 		replicas:     replicas,
 	}
 }
 
-func (hr *HashRing) AddServer(server *server.Server) {
+func (hr *HashRing) AddServer(server *Server) {
 	for i := 0; i < hr.replicas; i++ {
 		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
 		hash := hash(replicaKey)
@@ -50,7 +49,7 @@ func (hr *HashRing) AddServer(server *server.Server) {
 	sort.Ints(hr.sortedKeys)
 }
 
-func (hr *HashRing) RemoveServer(server *server.Server) {
+func (hr *HashRing) RemoveServer(server *Server) {
 	for i := 0; i < hr.replicas; i++ {
 		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
 		hash := hash(replicaKey)
@@ -65,7 +64,7 @@ func (hr *HashRing) RemoveServer(server *server.Server) {
 	sort.Ints(hr.sortedKeys)
 }
 
-func (hr *HashRing) GetServer(key string) *server.Server {
+func (hr *HashRing) GetServer(key string) *Server {
 	if len(hr.servers) == 0 {
 		return nil
 	}

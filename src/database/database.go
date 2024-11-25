@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+
+	"sdle/src/crdts"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -19,7 +22,7 @@ func NewDatabaseController(port int, sqlFilePath string, isClient bool) (*Databa
 	var dbFilePath string
 
 	if isClient {
-		dbFilePath = fmt.Sprintf("src/client/database/locals/database_%d.db", port)
+		dbFilePath = fmt.Sprintf("src/database/locals/database_%d.db", port)
 	} else {
 		dbFilePath = fmt.Sprintf("src/server/database/database_%d.db", port)
 	}
@@ -55,40 +58,6 @@ func (dc *DatabaseController) createDatabase() error {
 			return fmt.Errorf("failed to execute SQL script: %w", err)
 		}
 		fmt.Printf("Database created successfully at %s\n", dc.DbFilePath)
-	}
-	return nil
-}
-
-func (dc *DatabaseController) AddList(listURL string) error {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.Exec("INSERT INTO list (list_url, user_id) VALUES (?, ?)", listURL, dc.Port)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("list with URL %s already exists", listURL)
-		}
-		return fmt.Errorf("an error occurred: %w", err)
-	}
-	return nil
-}
-
-func (dc *DatabaseController) AddProduct(listURL, productName string, quantity int) error {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.Exec("INSERT INTO product (product_name, quantity, list_url) VALUES (?, ?, ?)", productName, quantity, listURL)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("product '%s' already exists in the list '%s'", productName, listURL)
-		}
-		return fmt.Errorf("an error occurred: %w", err)
 	}
 	return nil
 }
@@ -157,26 +126,74 @@ func (dc *DatabaseController) ReadListProducts(url string) ([][2]interface{}, er
 	return products, nil
 }
 
-func (dc *DatabaseController) DeleteProduct(url, productName string) error {
+func (dc *DatabaseController) UpdateListInfo(shoppingList *crdts.ShoppingList) error {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	res, err := db.Exec("DELETE FROM product WHERE list_url = ? AND product_name = ?", url, productName)
+	deleteQuery := `
+	DELETE FROM product WHERE list_url = ? AND product_name NOT IN (?)
+	`
+	deleteStmt, err := db.Prepare(deleteQuery)
 	if err != nil {
-		return fmt.Errorf("an error occurred: %w", err)
+		return fmt.Errorf("failed to prepare delete statement: %v", err)
+	}
+	defer deleteStmt.Close()
+
+	productNames := []string{}
+	for _, item := range shoppingList.Elements() {
+		productNames = append(productNames, item.Name())
+	}
+	if len(productNames) == 0 {
+		_, err = deleteStmt.Exec(shoppingList.Name)
+	} else {
+		_, err = deleteStmt.Exec(shoppingList.Name, strings.Join(productNames, ","))
+	}
+	if err != nil {
+		return fmt.Errorf("failed to delete removed products: %v", err)
 	}
 
-	rowsAffected, _ := res.RowsAffected()
-	if rowsAffected == 0 {
-		fmt.Printf("No product found with name '%s' in list '%s'.\n", productName, url)
+	productQuery := `
+	INSERT or REPLACE INTO product (product_name, quantity, list_url) 
+	VALUES (?, ?, ?)
+	`
+	stmt, err := db.Prepare(productQuery)
+	if err != nil {
+		return fmt.Errorf("failed to prepare product insert statement: %v", err)
+	}
+	defer stmt.Close()
+
+	for _, item := range shoppingList.Elements() {
+		quantity := item.Counter.Value()
+		_, err = stmt.Exec(item.Name(), quantity, shoppingList.Name)
+		if err != nil {
+			return fmt.Errorf("failed to insert product: %v", err)
+		}
+	}
+
+	return nil
+}
+
+func (dc *DatabaseController) AddList(listURL string) error {
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	_, err = db.Exec("INSERT INTO list (list_url, user_id) VALUES (?, ?)", listURL, dc.Port)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("list with URL %s already exists", listURL)
+		}
+		return fmt.Errorf("an error occurred: %w", err)
 	}
 	return nil
 }
 
-func (dc *DatabaseController) DeleteList(url string) error {
+/* func (dc *DatabaseController) DeleteList(url string) error {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
 	if err != nil {
 		return err
@@ -193,23 +210,9 @@ func (dc *DatabaseController) DeleteList(url string) error {
 		fmt.Printf("No list found with URL '%s'.\n", url)
 	}
 	return nil
-}
+} */
 
-func (dc *DatabaseController) UpdateProductQuantity(url, productName string, newQuantity int) error {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.Exec("UPDATE product SET quantity = ? WHERE list_url = ? AND product_name = ?", newQuantity, url, productName)
-	if err != nil {
-		return fmt.Errorf("an error occurred: %w", err)
-	}
-	return nil
-}
-
-func (dc *DatabaseController) UpdateListStatus(url string, status bool) error {
+/* func (dc *DatabaseController) UpdateListStatus(url string, status bool) error {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
 	if err != nil {
 		return err
@@ -221,4 +224,4 @@ func (dc *DatabaseController) UpdateListStatus(url string, status bool) error {
 		return fmt.Errorf("an error occurred: %w", err)
 	}
 	return nil
-}
+} */
