@@ -2,7 +2,8 @@ package main
 
 import (
 	"crypto/sha256"
-	"fmt"
+	"encoding/binary"
+	"slices"
 	"sort"
 )
 
@@ -21,49 +22,45 @@ import (
  */
 type HashRing struct {
 	servers      map[string]*Server
-	sortedKeys   []int
-	serversByKey map[int]string
+	sortedKeys   []uint64
+	serversByKey map[uint64]string
 	replicas     int
 }
 
 func NewHashRing(replicas int) *HashRing {
 	return &HashRing{
 		servers:      make(map[string]*Server),
-		sortedKeys:   []int{},
-		serversByKey: make(map[int]string),
+		sortedKeys:   []uint64{},
+		serversByKey: make(map[uint64]string),
 		replicas:     replicas,
 	}
 }
 
+/**
+ * AddServer - adds the server to the hash ring
+ */
 func (hr *HashRing) AddServer(server *Server) {
-	for i := 0; i < hr.replicas; i++ {
-		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
-		hash := hash(replicaKey)
+	hash := hash(server.URL)
 
-		hr.servers[replicaKey] = server
-		hr.serversByKey[hash] = replicaKey
-
-		hr.sortedKeys = append(hr.sortedKeys, hash)
-	}
-	// TODO - adicionar logo no sítio certo
-	sort.Ints(hr.sortedKeys)
+	hr.serversByKey[hash] = server.URL
+	hr.servers[server.URL] = server
+	hr.sortedKeys = add_by_hash(hr.sortedKeys, hash)
 }
 
+/**
+ * RemoveServer - removes the server from the hash ring
+ */
 func (hr *HashRing) RemoveServer(server *Server) {
-	for i := 0; i < hr.replicas; i++ {
-		replicaKey := fmt.Sprintf("%s-%d", server.URL, i)
-		hash := hash(replicaKey)
-		delete(hr.serversByKey, hash)
-	}
-	delete(hr.servers, server.URL)
+	hash := hash(server.URL)
 
-	hr.sortedKeys = []int{}
-	for key := range hr.serversByKey {
-		hr.sortedKeys = append(hr.sortedKeys, key)
-	}
-	sort.Ints(hr.sortedKeys)
+	delete(hr.serversByKey, hash)
+	delete(hr.servers, server.URL)
+	hr.sortedKeys = remove_by_hash(hr.sortedKeys, hash)
 }
 
+/**
+ * GetServer - returns the server that is responsible for data with the given key
+ */
 func (hr *HashRing) GetServer(key string) *Server {
 	if len(hr.servers) == 0 {
 		return nil
@@ -83,9 +80,48 @@ func (hr *HashRing) GetServer(key string) *Server {
 	return hr.servers[serverID]
 }
 
-func hash(key string) int { // TODO : converter antes para string
+/**
+ * hash - returns the hash of the given key
+ */
+func hash(key string) uint64 {
 	hash := sha256.New()
 	hash.Write([]byte(key))
 	hashBytes := hash.Sum(nil)
-	return int(hashBytes[0])<<24 + int(hashBytes[1])<<16 + int(hashBytes[2])<<8 + int(hashBytes[3])
+	return binary.BigEndian.Uint64(hashBytes[:8])
+}
+
+/**
+ * findClosest - returns the index of the closest element to the given item. Follows a similar approach to binary search
+ */
+func findClosest(array []uint64, item uint64) int {
+	var low, high, result int = 0, len(array) - 1, -1
+
+	for low <= high {
+		var mid int = low + (high-low)/2
+
+		if array[mid] < item {
+			result = mid
+			low = mid + 1
+		} else {
+			high = mid - 1
+		}
+
+	}
+	return result
+}
+
+func add_by_hash(array []uint64, hash uint64) []uint64 {
+	idx := findClosest(array, hash) + 1
+	return slices.Insert(array, idx, hash)
+}
+
+func remove(slice []uint64, idx int) []uint64 {
+	return append(slice[:idx], slice[idx+1:]...)
+}
+
+func remove_by_hash(array []uint64, hash uint64) []uint64 {
+	idx := sort.Search(len(array), func(i int) bool {
+		return array[i] == hash
+	})
+	return remove(array, idx)
 }
