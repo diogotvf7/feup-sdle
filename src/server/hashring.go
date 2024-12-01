@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"crypto/sha256"
@@ -21,18 +21,18 @@ import (
  * on the ring making it easier to add and remove servers from the ring
  */
 type HashRing struct {
-	servers      map[string]*Server
-	sortedKeys   []uint64
-	serversByKey map[uint64]string
-	replicas     int
+	servers       map[string]*Server
+	sortedHash    []uint64
+	serversByHash map[uint64]string
+	replicas      int
 }
 
 func NewHashRing(replicas int) *HashRing {
 	return &HashRing{
-		servers:      make(map[string]*Server),
-		sortedKeys:   []uint64{},
-		serversByKey: make(map[uint64]string),
-		replicas:     replicas,
+		servers:       make(map[string]*Server),
+		sortedHash:    []uint64{},
+		serversByHash: make(map[uint64]string),
+		replicas:      replicas,
 	}
 }
 
@@ -42,9 +42,9 @@ func NewHashRing(replicas int) *HashRing {
 func (hr *HashRing) AddServer(server *Server) {
 	hash := hash(server.URL)
 
-	hr.serversByKey[hash] = server.URL
+	hr.serversByHash[hash] = server.URL
 	hr.servers[server.URL] = server
-	hr.sortedKeys = add_by_hash(hr.sortedKeys, hash)
+	hr.sortedHash = add_by_hash(hr.sortedHash, hash)
 }
 
 /**
@@ -53,9 +53,9 @@ func (hr *HashRing) AddServer(server *Server) {
 func (hr *HashRing) RemoveServer(server *Server) {
 	hash := hash(server.URL)
 
-	delete(hr.serversByKey, hash)
+	delete(hr.serversByHash, hash)
 	delete(hr.servers, server.URL)
-	hr.sortedKeys = remove_by_hash(hr.sortedKeys, hash)
+	hr.sortedHash = remove_by_hash(hr.sortedHash, hash)
 }
 
 /**
@@ -67,16 +67,16 @@ func (hr *HashRing) GetServer(key string) *Server {
 	}
 
 	hash := hash(key)
-	idx := sort.Search(len(hr.sortedKeys), func(i int) bool {
-		return hr.sortedKeys[i] >= hash
+	idx := sort.Search(len(hr.sortedHash), func(i int) bool {
+		return hr.sortedHash[i] >= hash
 	})
 
-	if idx == len(hr.sortedKeys) {
+	if idx == len(hr.sortedHash) {
 		idx = 0
 	}
 
-	serverHash := hr.sortedKeys[idx]
-	serverID := hr.serversByKey[serverHash]
+	serverHash := hr.sortedHash[idx]
+	serverID := hr.serversByHash[serverHash]
 	return hr.servers[serverID]
 }
 

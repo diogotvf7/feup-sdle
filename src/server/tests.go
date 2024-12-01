@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"fmt"
@@ -10,11 +10,11 @@ func TestHashRing() {
 
 	hr := NewHashRing(3)
 
-	s1 := NewServer("1")
-	s2 := NewServer("2")
-	s3 := NewServer("3")
-	s4 := NewServer("4")
-	s5 := NewServer("5")
+	s1 := NewServer("Node 1", "url/1")
+	s2 := NewServer("Node 2", "url/2")
+	s3 := NewServer("Node 3", "url/3")
+	s4 := NewServer("Node 4", "url/4")
+	s5 := NewServer("Node 5", "url/5")
 
 	hr.AddServer(s1)
 	hr.AddServer(s2)
@@ -22,9 +22,28 @@ func TestHashRing() {
 	hr.AddServer(s4)
 	hr.AddServer(s5)
 
-	t.check(len(hr.sortedKeys) == 5)
+	t.check(len(hr.sortedHash) == 5)
 
-	fmt.Println(hr.sortedKeys)
+	fmt.Println(hr.sortedHash)
+}
+
+func TestConfig() {
+	t := NewTest("Config")
+
+	config, err := LoadConfig("./server/server_config.json", 3030)
+	heper := []int{
+		3000,
+		3010,
+		3020,
+		3030,
+	}
+
+	t.check(err == nil)            //1
+	t.check(config != nil)         //2
+	t.check(len(config) == 3)      //3
+	t.check(config[0] == heper[0]) //4
+	t.check(config[1] == heper[1]) //5
+	t.check(config[2] == heper[2]) //6
 }
 
 func TestFindClosest() {

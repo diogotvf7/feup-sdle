@@ -1,11 +1,13 @@
-package main
+package server
 
 type Server struct {
-	URL string
+	Name string
+	URL  string
 }
 
-func NewServer(URL string) *Server {
+func NewServer(Name string, URL string) *Server {
 	return &Server{
-		URL: URL,
+		Name: Name,
+		URL:  URL,
 	}
 }

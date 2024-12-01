@@ -1,4 +1,4 @@
-package main
+package server
 
 /*
  *  i  | Operation                | Arguments                                          |  Type  |  Code
