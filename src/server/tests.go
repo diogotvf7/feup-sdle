@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"sdle/src/crdts"
+	"sdle/src/utils"
 )
 
 func TestHashRing() {
@@ -30,7 +31,7 @@ func TestHashRing() {
 func TestConfig() {
 	t := NewTest("Config")
 
-	config, err := LoadConfig("./server/server_config.json", 3030)
+	config, err := utils.LoadConfig("./server/server_config.json", 3030)
 	heper := []int{
 		3000,
 		3010,

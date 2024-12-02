@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/pebbe/zmq4"
+	"sdle/src/utils"
 )
 
 type ServerRunner struct {
@@ -16,7 +17,7 @@ func NewServerRunner(port int) *ServerRunner {
 	var in string = fmt.Sprintf("tcp://localhost:%d", port)
 	var out string = fmt.Sprintf("tcp://localhost:%d", port+1)
 
-	config, _ := LoadConfig("./server/server_config.json", port)
+	config, _ := utils.LoadConfig("./server/server_config.json", port)
 
 	hr := NewHashRing(3)
 	for _, node := range config {
