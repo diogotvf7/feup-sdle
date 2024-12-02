@@ -1,21 +1,19 @@
-CLIENT_CMD = go run src/client/client.go
-SERVER_CMD = go run src/server/main.go
-ROUTER_CMD = go run src/router/main/main.go
+SERVER_DIR := src/server/main
+ROUTER_DIR := src/router
+CLIENT_DIR := src/client
 
-PORTS = 5500
-
-all: start_clients
-
-start_clients: $(PORTS)
+SERVER_SCRIPT := launch_servers.sh
+ROUTER_SCRIPT := launch_routers.sh
+CLIENT_SCRIPT := launch_clients.sh
 
 start_servers:
-	@echo "Starting server..."
-	$(SERVER_CMD) 
-
-5500:	
-	@echo "Starting client on port 5500..."
-	$(CLIENT_CMD) --port 5500
+	@echo "Starting servers..."
+	cd $(SERVER_DIR) && bash ./$(SERVER_SCRIPT)
 
 start_routers:
-	@echo "Starting routers"
-	$(ROUTER_CMD)
+	@echo "Starting routers..."
+	cd $(ROUTER_DIR) && bash ./$(ROUTER_SCRIPT)
+
+start_clients:
+	@echo "Starting clients..."
+	cd $(CLIENT_DIR) && bash ./$(CLIENT_SCRIPT)

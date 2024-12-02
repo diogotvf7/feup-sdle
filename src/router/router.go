@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 
 	"sdle/src/server"
 	"sdle/src/utils"
@@ -16,7 +17,13 @@ func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 
-	config, err := utils.LoadConfig("src/config.json", -1)
+	dir, err := os.Getwd()
+	if err != nil {
+		log.Fatalf("Error getting current directory: %v", err)
+	}
+	fmt.Println("Current directory:", dir)
+
+	config, err := utils.LoadConfig("../config.json", -1)
 	if err != nil {
 		log.Fatalf("Failed to load config")
 	}
@@ -44,6 +51,10 @@ func main() {
 	poller := zmq4.NewPoller()
 	poller.Add(frontend, zmq4.POLLIN)
 	poller.Add(backend, zmq4.POLLIN)
+
+	for key, value := range hr.GetServersHashes() {
+		fmt.Printf("Key: %d, Value: %s\n", key, value)
+	}
 
 	for {
 		sockets, _ := poller.Poll(-1)

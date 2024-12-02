@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"sdle/src/client/view"
@@ -9,7 +10,6 @@ import (
 	"sdle/src/database"
 	"sdle/src/utils"
 	"strings"
-	"fmt"
 
 	"github.com/pebbe/zmq4"
 )
@@ -18,7 +18,7 @@ func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 
-	config, err := utils.LoadConfig("./server/server_config.json", -1)
+	config, err := utils.LoadConfig("../config.json", -1)
 	if err != nil {
 		log.Fatalf("Failed to read the config: %v", err)
 		os.Exit(1)
@@ -31,7 +31,7 @@ func main() {
 	defer context.Term()
 
 	socket, err := context.NewSocket(zmq4.DEALER)
-	if err != nil {	
+	if err != nil {
 		log.Fatalf("Failed to create DEALER socket: %v", err)
 	}
 	defer socket.Close()
@@ -42,10 +42,10 @@ func main() {
 		log.Fatalf("Failed to connect to ROUTER at %s: %v", routerAddress, err)
 	}
 
-	sqlFilePath := "src/database/schema.sql"
+	sqlFilePath := "../database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
 	if err != nil {
-		os.Exit(1)
+		log.Fatalf("Failed to connect to the database: %v", err)
 	}
 
 	view, err := view.NewCLIView()
@@ -71,6 +71,7 @@ func main() {
 		"quit":                    "Exit the CLI",
 	}
 
+	fmt.Println("1")
 	view.DisplayMessage("Welcome to ListManagerCLI. Type 'help' for available commands.")
 	for {
 		userInput, err := utils.GetUserInput("ListMngr")

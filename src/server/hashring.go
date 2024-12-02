@@ -114,3 +114,7 @@ func remove_by_hash(array []uint64, hash uint64) []uint64 {
 	})
 	return remove(array, idx)
 }
+
+func (hr *HashRing) GetServersHashes() map[uint64]string {
+	return hr.serversByHash
+}
