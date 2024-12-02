@@ -1,10 +1,9 @@
 package server
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
 	"slices"
 	"sort"
+	"sdle/src/utils"
 )
 
 // Hash Ring Operations - https://highscalability.com/consistent-hashing-algorithm/
@@ -40,7 +39,7 @@ func NewHashRing(replicas int) *HashRing {
  * AddServer - adds the server to the hash ring
  */
 func (hr *HashRing) AddServer(server *Server) {
-	hash := hash(server.URL)
+	hash := utils.Hash(server.URL)
 
 	hr.serversByHash[hash] = server.URL
 	hr.servers[server.URL] = server
@@ -51,7 +50,7 @@ func (hr *HashRing) AddServer(server *Server) {
  * RemoveServer - removes the server from the hash ring
  */
 func (hr *HashRing) RemoveServer(server *Server) {
-	hash := hash(server.URL)
+	hash := utils.Hash(server.URL)
 
 	delete(hr.serversByHash, hash)
 	delete(hr.servers, server.URL)
@@ -66,7 +65,7 @@ func (hr *HashRing) GetServer(key string) *Server {
 		return nil
 	}
 
-	hash := hash(key)
+	hash := utils.Hash(key)
 	idx := sort.Search(len(hr.sortedHash), func(i int) bool {
 		return hr.sortedHash[i] >= hash
 	})
@@ -78,16 +77,6 @@ func (hr *HashRing) GetServer(key string) *Server {
 	serverHash := hr.sortedHash[idx]
 	serverID := hr.serversByHash[serverHash]
 	return hr.servers[serverID]
-}
-
-/**
- * hash - returns the hash of the given key
- */
-func hash(key string) uint64 {
-	hash := sha256.New()
-	hash.Write([]byte(key))
-	hashBytes := hash.Sum(nil)
-	return binary.BigEndian.Uint64(hashBytes[:8])
 }
 
 /**

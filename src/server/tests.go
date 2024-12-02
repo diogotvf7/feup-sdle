@@ -41,10 +41,10 @@ func TestConfig() {
 
 	t.check(err == nil)            //1
 	t.check(config != nil)         //2
-	t.check(len(config) == 3)      //3
-	t.check(config[0] == heper[0]) //4
-	t.check(config[1] == heper[1]) //5
-	t.check(config[2] == heper[2]) //6
+	t.check(len(config.ServerPorts) == 3)      //3
+	t.check(config.ServerPorts[0] == heper[0]) //4
+	t.check(config.ServerPorts[1] == heper[1]) //5
+	t.check(config.ServerPorts[2] == heper[2]) //6
 }
 
 func TestFindClosest() {

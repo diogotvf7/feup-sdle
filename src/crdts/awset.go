@@ -15,19 +15,19 @@ type Item struct {
 
 type ShoppingList struct { // Causal AWSet
 	Name    string
-	Replica string
+	Id string
 	nodes   map[string]Item
 	cc      *CC
 }
 
 func NewAWSet(name string) *ShoppingList {
-	replica := uuid.New().String()
+	id := uuid.New().String()
 
 	return &ShoppingList{
 		Name:    name,
-		Replica: replica,
+		Id:      id,
 		nodes:   make(map[string]Item),
-		cc:      NewCasualContext(replica),
+		cc:      NewCasualContext(id),
 	}
 }
 
@@ -47,13 +47,13 @@ func (s *ShoppingList) Remove(key string) {
 
 func (s *ShoppingList) Increment(key string, quantity int) {
 	if _, ok := s.nodes[key]; ok {
-		s.nodes[key].Counter.Inc(s.Replica, quantity)
+		s.nodes[key].Counter.Inc(s.Id, quantity)
 	}
 }
 
 func (s *ShoppingList) Decrement(key string, quantity int) {
 	if _, ok := s.nodes[key]; ok {
-		s.nodes[key].Counter.Dec(s.Replica, quantity)
+		s.nodes[key].Counter.Dec(s.Id, quantity)
 	}
 }
 
@@ -125,7 +125,7 @@ func (item Item) Name() string {
 func (s *ShoppingList) String() string {
 	var sb strings.Builder
 	sb.WriteString("{    \033[91m")
-	sb.WriteString(s.Replica)
+	sb.WriteString(s.Id)
 	sb.WriteString("\033[39m\n")
 	for _, node := range s.nodes {
 		sb.WriteString("     (")

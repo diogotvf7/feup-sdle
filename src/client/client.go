@@ -9,6 +9,7 @@ import (
 	"sdle/src/database"
 	"sdle/src/utils"
 	"strings"
+	"fmt"
 
 	"github.com/pebbe/zmq4"
 )
@@ -17,11 +18,29 @@ func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 
+	config, err := utils.LoadConfig("./server/server_config.json", -1)
+	if err != nil {
+		log.Fatalf("Failed to read the config: %v", err)
+		os.Exit(1)
+	}
+
 	context, err := zmq4.NewContext()
 	if err != nil {
 		log.Fatalf("Failed to create ZMQ context: %v", err)
 	}
 	defer context.Term()
+
+	socket, err := context.NewSocket(zmq4.DEALER)
+	if err != nil {	
+		log.Fatalf("Failed to create DEALER socket: %v", err)
+	}
+	defer socket.Close()
+
+	routerAddress := fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0])
+	err = socket.Connect(routerAddress)
+	if err != nil {
+		log.Fatalf("Failed to connect to ROUTER at %s: %v", routerAddress, err)
+	}
 
 	sqlFilePath := "src/database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
@@ -34,7 +53,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	controller, err := controller.NewController(dbController, view)
+	controller, err := controller.NewController(dbController, view, socket)
 	if err != nil {
 		os.Exit(1)
 	}

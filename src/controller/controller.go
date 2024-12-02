@@ -1,6 +1,8 @@
 package controller
 
 import (
+	"bytes"
+	"encoding/gob"
 	"fmt"
 	"sdle/src/client/view"
 	"sdle/src/crdts"
@@ -8,15 +10,18 @@ import (
 	"sdle/src/utils"
 	"strconv"
 	"strings"
+
+	"github.com/pebbe/zmq4"
 )
 
 type Controller struct {
 	dbController *database.DatabaseController
 	view         *view.CLIView
 	cart         map[string]*crdts.ShoppingList
+	soc 		 *zmq4.Socket
 }
 
-func NewController(db *database.DatabaseController, view *view.CLIView) (*Controller, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket) (*Controller, error) {
 
 	cart := make(map[string]*crdts.ShoppingList)
 
@@ -115,6 +120,12 @@ func (c *Controller) addProduct(args string) {
 	c.cart[listURL].Add(productName, quantity)
 	c.dbController.UpdateListInfo(c.cart[listURL])
 
+	err = c.send2Server(c.cart[listURL])
+	if err != nil {
+		c.view.DisplayError(err)
+		return
+	}
+
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' added to list '%s' with quantity %d.\n", productName, listURL, quantity))
 }
 
@@ -183,6 +194,20 @@ func createInitialCart(cart *map[string]*crdts.ShoppingList, db *database.Databa
 			}
 			(*cart)[list] = shoppingList
 		}
+	}
+	return nil
+}
+
+func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
+	var b bytes.Buffer
+	enc := gob.NewEncoder(&b)
+	if err := enc.Encode(shoppingList) ; err != nil {
+		return err
+	}
+	serializedData := b.Bytes()
+	_, err := c.soc.SendBytes(serializedData, 0)
+	if err != nil {
+		return fmt.Errorf("failed to send data to server: %w", err)
 	}
 	return nil
 }

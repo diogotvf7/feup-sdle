@@ -14,14 +14,14 @@ type ServerRunner struct {
 }
 
 func NewServerRunner(port int) *ServerRunner {
-	var in string = fmt.Sprintf("tcp://localhost:%d", port)
-	var out string = fmt.Sprintf("tcp://localhost:%d", port+1)
+	var in string = fmt.Sprintf("tcp://127.0.0.1:%d", port)
+	var out string = fmt.Sprintf("tcp://127.0.0.1:%d", port+1)
 
 	config, _ := utils.LoadConfig("./server/server_config.json", port)
 
 	hr := NewHashRing(3)
-	for _, node := range config {
-		server := NewServer(fmt.Sprintf("Node %d", node), fmt.Sprintf("tcp://localhost:%d", node))
+	for _, node := range config.ServerPorts {
+		server := NewServer(fmt.Sprintf("Node %d", node), fmt.Sprintf("tcp://127.0.0.1:%d", node))
 		hr.AddServer(server)
 	}
 

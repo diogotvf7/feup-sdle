@@ -44,7 +44,7 @@ func main() {
 		}
 		defer out.Close()
 
-		out.Connect("tcp://localhost:3000")
+		out.Connect("tcp://127.0.0.1:3000")
 
 		for input != "exit\n" {
 			fmt.Print("Enter message: ")

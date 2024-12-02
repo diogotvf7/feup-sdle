@@ -3,33 +3,40 @@ package utils
 import (
 	"encoding/json"
 	"os"
-	"sort"
 )
 
-/*
-Loads the configuration file and returns the list of nodes
-excluding the node with the given url
-*/
-func LoadConfig(path string, port int) ([]int, error) {
-	cfg, err := os.Open(path)
+type Config struct {
+	ServerPorts []int `json:"serverPorts"`
+	RoutersPorts []int `json:"routersPorts"`
+}
+
+
+func LoadConfig(path string, excludePort int) (*Config, error) {
+	cfgFile, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	defer cfg.Close()
+	defer cfgFile.Close()
 
-	var nodes []int
-	decoder := json.NewDecoder(cfg)
-	err = decoder.Decode(&nodes)
-	if err != nil {
+	var config Config
+	decoder := json.NewDecoder(cfgFile)
+	if err := decoder.Decode(&config); err != nil {
 		return nil, err
 	}
-
-	i := sort.Search(len(nodes), func(i int) bool {
-		return nodes[i] == port
-	})
-	if i < len(nodes) && nodes[i] == port {
-		return append(nodes[:i], nodes[i+1:]...), nil
-	} else {
-		return nodes, nil
+	
+	if excludePort > 0 {
+		config.ServerPorts = filterPort(config.ServerPorts, excludePort)
 	}
+
+	return &config, nil
+}
+
+func filterPort(ports []int, excludePort int) []int {
+	var filtered []int
+	for _, port := range ports {
+		if port != excludePort {
+			filtered = append(filtered, port)
+		}
+	}
+	return filtered
 }
