@@ -1,8 +1,6 @@
 package controller
 
 import (
-	"bytes"
-	"encoding/gob"
 	"fmt"
 	"sdle/src/client/view"
 	"sdle/src/crdts"
@@ -18,7 +16,7 @@ type Controller struct {
 	dbController *database.DatabaseController
 	view         *view.CLIView
 	cart         map[string]*crdts.ShoppingList
-	soc 		 *zmq4.Socket
+	soc          *zmq4.Socket
 }
 
 func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket) (*Controller, error) {
@@ -35,6 +33,7 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 		dbController: db,
 		view:         view,
 		cart:         cart,
+		soc:          soc,
 	}, nil
 }
 
@@ -51,22 +50,27 @@ func (c *Controller) addList(args string) {
 		c.view.DisplayError(err)
 		return
 	}
-	listURL := parsedArgs[0]
-	if c.doesListExist(listURL) {
+	listName := parsedArgs[0]
+	if c.doesListExist(listName) {
 		return
 	}
-	c.cart[listURL] = crdts.NewAWSet(listURL)
-	c.dbController.AddList(listURL)
-	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully", listURL))
+	c.cart[listName] = crdts.NewAWSet(listName)
+	c.dbController.AddList(listName, c.cart[listName].Id)
+	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully", listName))
 }
 
 func (c *Controller) getMyLists() {
 	lists, err := c.dbController.ReadLists()
+	var listNames []string
+	for _, list := range lists {
+		listNames = append(listNames, list[0])
+	}
+
 	if err != nil {
 		c.view.DisplayError(err)
 		return
 	}
-	c.view.DisplayMessage(fmt.Sprintf("Your lists: %v\n", lists))
+	c.view.DisplayMessage(fmt.Sprintf("Your lists: %v\n", listNames))
 }
 
 func (c *Controller) getListInfo(args string) {
@@ -182,8 +186,8 @@ func createInitialCart(cart *map[string]*crdts.ShoppingList, db *database.Databa
 	}
 	if len(userLists) > 0 {
 		for _, list := range userLists {
-			shoppingList := crdts.NewAWSet(list)
-			products, err := db.ReadListProducts(list)
+			shoppingList := crdts.NewAwSetWithId(list[0], list[1])
+			products, err := db.ReadListProducts(list[0])
 			if err != nil {
 				view.DisplayError(err)
 				return nil
@@ -192,24 +196,22 @@ func createInitialCart(cart *map[string]*crdts.ShoppingList, db *database.Databa
 				productName, quantity := product[0].(string), product[1].(int)
 				shoppingList.Add(productName, quantity)
 			}
-			(*cart)[list] = shoppingList
+			(*cart)[list[0]] = shoppingList
 		}
 	}
 	return nil
 }
 
 func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
-	var b bytes.Buffer
-	enc := gob.NewEncoder(&b)
-	if err := enc.Encode(shoppingList) ; err != nil {
-		return err
+	if c.soc == nil {
+		return fmt.Errorf("socket is not initialized")
 	}
-	serializedData := b.Bytes()
-	_, err := c.soc.SendBytes(serializedData, 0)
+	_, err := c.soc.SendBytes(utils.Serialize(*shoppingList), 0)
 	if err != nil {
-		return fmt.Errorf("failed to send data to server: %w", err)
+		return fmt.Errorf("failed sending the data to the socket: %w", err)
 	}
 	return nil
+
 }
 
 // Used for Clients

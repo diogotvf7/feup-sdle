@@ -31,6 +31,15 @@ func NewAWSet(name string) *ShoppingList {
 	}
 }
 
+func NewAwSetWithId(name string, id string) *ShoppingList {
+	return &ShoppingList{
+		Name : name, 
+		Id   : id,
+		nodes:   make(map[string]Item),
+		cc:      NewCasualContext(id),
+	}
+}
+
 func (s *ShoppingList) Add(name string, quantity int) {
 	next := s.cc.Next()
 	item := Item{

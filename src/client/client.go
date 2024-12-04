@@ -30,7 +30,7 @@ func main() {
 	}
 	defer context.Term()
 
-	socket, err := context.NewSocket(zmq4.DEALER)
+	socket, err := context.NewSocket(zmq4.REQ)
 	if err != nil {
 		log.Fatalf("Failed to create DEALER socket: %v", err)
 	}
@@ -71,7 +71,6 @@ func main() {
 		"quit":                    "Exit the CLI",
 	}
 
-	fmt.Println("1")
 	view.DisplayMessage("Welcome to ListManagerCLI. Type 'help' for available commands.")
 	for {
 		userInput, err := utils.GetUserInput("ListMngr")

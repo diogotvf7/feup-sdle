@@ -16,6 +16,7 @@ func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 
+	//Ports for inner communication between the servers
 	var inAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port)
 	var outAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+1)
 
@@ -40,26 +41,49 @@ func main() {
 	in, _ := context.NewSocket(zmq4.REP)
 	defer in.Close()
 
-	out.Connect(outAddr)
-	in.Bind(inAddr)
+	routerListener, err := context.NewSocket(zmq4.REP)
+	if err != nil {
+		log.Fatalf("Failed to create socket for router communication: %v", err)
+	}
+	defer routerListener.Close()
+
+	routerAddress := fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0])
+	if err := routerListener.Connect(routerAddress); err != nil {
+		fmt.Println("Error connecting:", err)
+	}
+
+	if err := out.Connect(outAddr); err != nil {
+		fmt.Println("Error connecting:", err)
+	}
+
+	if err := in.Bind(inAddr); err != nil {
+		fmt.Println("Error connecting:", err)
+	}
 
 	go listen_to_nodes(in)
+	go listen_to_router(routerListener)
 
 	select {}
 }
 
 func listen_to_nodes(in *zmq4.Socket) {
 	for {
-		msg, err := in.Recv(0)
+		_, err := in.Recv(0)
 		if err != nil {
 			fmt.Println("Error receiving message: ", err)
 			continue
 		}
-		fmt.Println("Received message:", msg)
+		fmt.Println("Received message")
 
-		_, err = in.Send("Message received", 0)
+	}
+}
+
+func listen_to_router(routerListener *zmq4.Socket) {
+	for {
+		msg, err := routerListener.RecvMessage(0)
 		if err != nil {
-			fmt.Println("Error sending reply: ", err)
+			log.Fatalf("error listening: %v", err)
 		}
+		fmt.Println(msg)
 	}
 }

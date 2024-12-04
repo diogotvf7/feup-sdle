@@ -1,9 +1,9 @@
 package server
 
 import (
+	"sdle/src/utils"
 	"slices"
 	"sort"
-	"sdle/src/utils"
 )
 
 // Hash Ring Operations - https://highscalability.com/consistent-hashing-algorithm/
@@ -60,7 +60,8 @@ func (hr *HashRing) RemoveServer(server *Server) {
 /**
  * GetServer - returns the server that is responsible for data with the given key
  */
-func (hr *HashRing) GetServer(key string) *Server {
+//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS IN THE HASH RING RIGHT NOW 3010 PULLS THE MAJORITY
+ func (hr *HashRing) GetServer(key string) *Server {
 	if len(hr.servers) == 0 {
 		return nil
 	}
