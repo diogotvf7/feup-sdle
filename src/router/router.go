@@ -54,24 +54,14 @@ func main() {
 		for _, end := range sockets {
 			switch end.Socket {
 			case frontend:
-				if _, err := readClientMessage(frontend); err != nil {
+				msg, err := frontend.RecvMessageBytes(0) 
+				if err != nil {
 					log.Printf("Error reading client message: %v", err)
 					continue
 				}
-				fmt.Println("Read message correctly")
-
-				if _, err = backend.SendMessage("teste", "omg"); err != nil {
+				if _, err = backend.SendMessage(msg); err != nil {
 					log.Printf("Error sending message to frontend: %v", err)
 				}
-				fmt.Println("Message sent")
-
-				/* err = sendClientMessage(backend, payload, hr)
-				if err != nil {
-					log.Printf("Error sending message to backend: %v", err)
-					continue
-				}
-				fmt.Println("Sent message correctly") */
-
 			case backend:
 				msg, err := backend.RecvMessage(0)
 				if err != nil {
@@ -85,12 +75,6 @@ func main() {
 			}
 		}
 	}
-}
-
-func readClientMessage(frontend *zmq4.Socket) ([]byte, error) {
-	msgParts, _ := frontend.RecvMessageBytes(0)
-	payload := msgParts[2] //zeromq sends 3 parts, the first is some kind of header , ten the delimiter and then the payload itself
-	return payload, nil
 }
 
 /* func sendClientMessage(backend *zmq4.Socket, payload []byte, hr *server.HashRing) error {
