@@ -206,12 +206,13 @@ func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
 	if c.soc == nil {
 		return fmt.Errorf("socket is not initialized")
 	}
-	_, err := c.soc.SendBytes(utils.Serialize(*shoppingList), 0)
-	if err != nil {
+	if _, err := c.soc.SendBytes(utils.Serialize(*shoppingList), 0); err != nil {
 		return fmt.Errorf("failed sending the data to the socket: %w", err)
 	}
+	if _, err := c.soc.RecvMessage(0) ; err != nil {
+		return fmt.Errorf("timeout to receive response from the server: %w", err)
+	} 
 	return nil
-
 }
 
 // Used for Clients

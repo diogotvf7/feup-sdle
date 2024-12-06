@@ -47,8 +47,7 @@ func main() {
 	}
 	defer routerListener.Close()
 
-	routerAddress := fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0]+1)
-	if err := routerListener.Connect(routerAddress); err != nil {
+	if err := routerListener.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0] + 1)); err != nil {
 		fmt.Println("Error connecting:", err)
 	}
 
@@ -91,6 +90,5 @@ func listen_to_router(routerListener *zmq4.Socket) {
 		} else {
 			fmt.Println("Acknowledgment sent")
 		}
-
 	}
 }

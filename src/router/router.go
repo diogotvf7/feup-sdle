@@ -4,28 +4,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
-
-	"sdle/src/server"
-	"sdle/src/utils"
-	"strconv"
-
 	"github.com/pebbe/zmq4"
 )
 
 func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
-
-	config, err := utils.LoadConfig("../config.json", -1)
-	if err != nil {
-		log.Fatalf("Failed to load config")
-	}
-
-	hr := server.NewHashRing(len(config.ServerPorts))
-	for _, node := range config.ServerPorts {
-		server := server.NewServer(strconv.Itoa(node), fmt.Sprintf("tcp://127.0.0.1:%d", node))
-		hr.AddServer(server)
-	}
 
 	context, err := zmq4.NewContext()
 	if err != nil {
@@ -44,10 +28,6 @@ func main() {
 	poller := zmq4.NewPoller()
 	poller.Add(frontend, zmq4.POLLIN)
 	poller.Add(backend, zmq4.POLLIN)
-
-	for key, value := range hr.GetServersHashes() {
-		fmt.Printf("Key: %d, Value: %s\n", key, value)
-	}
 
 	for {
 		sockets, _ := poller.Poll(-1)
@@ -76,24 +56,3 @@ func main() {
 		}
 	}
 }
-
-/* func sendClientMessage(backend *zmq4.Socket, payload []byte, hr *server.HashRing) error {
-	sl, err := utils.Deserialize(payload)
-	if err != nil {
-		return err
-	}
-
-	id := sl.Id
-	server := hr.GetServer(id)
-	port, err := strconv.Atoi(server.Name)
-	if (err != nil){
-		return err
-	}
-	msg := []interface{}{fmt.Sprintf("tcp://127.0.0.1:%d", port + 2), "", payload}
-	if _, err := backend.SendMessage(msg); err != nil {
-		fmt.Println("2")
-		return err
-	}
-	fmt.Println("1")
-	return nil
-} */

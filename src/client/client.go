@@ -10,6 +10,7 @@ import (
 	"sdle/src/database"
 	"sdle/src/utils"
 	"strings"
+	"time"
 
 	"github.com/pebbe/zmq4"
 )
@@ -35,6 +36,8 @@ func main() {
 		log.Fatalf("Failed to create DEALER socket: %v", err)
 	}
 	defer socket.Close()
+	socket.SetRcvtimeo(5000 * time.Millisecond) //TODO: Timeout to receive, probably need one for sending
+
 
 	routerAddress := fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0])
 	err = socket.Connect(routerAddress)
