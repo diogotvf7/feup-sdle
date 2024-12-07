@@ -1,5 +1,5 @@
-PORTS=(4000)
-FILENAME="router.go"
+PORTS=(4000 4010)
+FILENAME="main/router.go"
 
 for PORT in "${PORTS[@]}"; do
   echo "Starting router on port $PORT in a new terminal..."

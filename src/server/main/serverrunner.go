@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 
+	"sdle/src/router"
 	"sdle/src/server"
 	"sdle/src/utils"
 
@@ -25,7 +26,6 @@ func main() {
 		log.Fatalf("Failed to read the config: %v", err)
 		os.Exit(1)
 	}
-
 	hr := server.NewHashRing(len(config.ServerPorts))
 	for _, node := range config.ServerPorts {
 		server := server.NewServer(fmt.Sprintf("Node %d", node), fmt.Sprintf("tcp://127.0.0.1:%d", node))
@@ -41,15 +41,17 @@ func main() {
 	in, _ := context.NewSocket(zmq4.REP)
 	defer in.Close()
 
-	routerListener, err := context.NewSocket(zmq4.REP)
+	rl, err := context.NewSocket(zmq4.REP)
 	if err != nil {
 		log.Fatalf("Failed to create socket for router communication: %v", err)
 	}
-	defer routerListener.Close()
+	defer rl.Close()
 
-	if err := routerListener.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0] + 1)); err != nil {
-		fmt.Println("Error connecting:", err)
+	rm, err := router.NewRouterMngr(config.RoutersPorts, rl, 1)
+	if err != nil {
+		log.Println("Error connecting to router, working locally")
 	}
+	utils.MonitorHeartbeats(rm)
 
 	if err := out.Connect(outAddr); err != nil {
 		fmt.Println("Error connecting:", err)
@@ -60,7 +62,7 @@ func main() {
 	}
 
 	go listen_to_nodes(in)
-	go listen_to_router(routerListener)
+	go listen_to_router(rl)
 
 	select {}
 }

@@ -5,6 +5,7 @@ import (
 	"sdle/src/client/view"
 	"sdle/src/crdts"
 	"sdle/src/database"
+	"sdle/src/router"
 	"sdle/src/utils"
 	"strconv"
 	"strings"
@@ -17,9 +18,10 @@ type Controller struct {
 	view         *view.CLIView
 	cart         map[string]*crdts.ShoppingList
 	soc          *zmq4.Socket
+	rm			 *router.RouterMngr
 }
 
-func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket) (*Controller, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr) (*Controller, error) {
 
 	cart := make(map[string]*crdts.ShoppingList)
 
@@ -34,6 +36,7 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 		view:         view,
 		cart:         cart,
 		soc:          soc,
+		rm: 		  rm,		
 	}, nil
 }
 
@@ -123,14 +126,17 @@ func (c *Controller) addProduct(args string) {
 	}
 	c.cart[listURL].Add(productName, quantity)
 	c.dbController.UpdateListInfo(c.cart[listURL])
-
-	err = c.send2Server(c.cart[listURL])
-	if err != nil {
-		c.view.DisplayError(err)
-		return
-	}
-
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' added to list '%s' with quantity %d.\n", productName, listURL, quantity))
+
+	if(c.rm.IsOnline()){
+		if err = c.send2Server(c.cart[listURL]) ; err != nil {
+			c.view.DisplayError(err)
+		}else{
+			c.view.DisplayMessage("Server updated")
+		}
+	}else{
+		c.view.DisplayMessage("Server not available. Change only made locally")
+	}	
 }
 
 func (c *Controller) deleteProduct(args string) {

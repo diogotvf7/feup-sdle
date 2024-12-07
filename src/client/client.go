@@ -2,12 +2,12 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"sdle/src/client/view"
 	"sdle/src/controller"
 	"sdle/src/database"
+	"sdle/src/router"
 	"sdle/src/utils"
 	"strings"
 	"time"
@@ -36,14 +36,13 @@ func main() {
 		log.Fatalf("Failed to create DEALER socket: %v", err)
 	}
 	defer socket.Close()
-	socket.SetRcvtimeo(5000 * time.Millisecond) //TODO: Timeout to receive, probably need one for sending
+	socket.SetRcvtimeo(5000 * time.Millisecond) 
 
-
-	routerAddress := fmt.Sprintf("tcp://127.0.0.1:%d", config.RoutersPorts[0])
-	err = socket.Connect(routerAddress)
-	if err != nil {
-		log.Fatalf("Failed to connect to ROUTER at %s: %v", routerAddress, err)
+	rm, err := router.NewRouterMngr(config.RoutersPorts, socket, 0)
+	if err != nil{
+		log.Println("Error connecting to router")
 	}
+	utils.MonitorHeartbeats(rm)
 
 	sqlFilePath := "../database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
@@ -56,7 +55,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	controller, err := controller.NewController(dbController, view, socket)
+	controller, err := controller.NewController(dbController, view, socket, rm)
 	if err != nil {
 		os.Exit(1)
 	}

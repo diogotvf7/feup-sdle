@@ -6,6 +6,9 @@ SERVER_SCRIPT := launch_servers.sh
 ROUTER_SCRIPT := launch_routers.sh
 CLIENT_SCRIPT := launch_clients.sh
 
+start: start_servers start_routers start_clients
+	@echo "All components started!"
+
 start_servers:
 	@echo "Starting servers..."
 	cd $(SERVER_DIR) && bash ./$(SERVER_SCRIPT)

@@ -4,12 +4,15 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"sdle/src/utils"
+
 	"github.com/pebbe/zmq4"
 )
 
 func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
+	fmt.Println(*port)
 
 	context, err := zmq4.NewContext()
 	if err != nil {
@@ -24,6 +27,7 @@ func main() {
 
 	frontend.Bind(fmt.Sprintf("tcp://*:%d", *port))
 	backend.Bind(fmt.Sprintf("tcp://*:%d", *port+1))
+	utils.SendHeartbeats(fmt.Sprintf("tcp://*:%d", *port+2))
 
 	poller := zmq4.NewPoller()
 	poller.Add(frontend, zmq4.POLLIN)
@@ -34,7 +38,7 @@ func main() {
 		for _, end := range sockets {
 			switch end.Socket {
 			case frontend:
-				msg, err := frontend.RecvMessageBytes(0) 
+				msg, err := frontend.RecvMessageBytes(0)
 				if err != nil {
 					log.Printf("Error reading client message: %v", err)
 					continue
@@ -42,6 +46,7 @@ func main() {
 				if _, err = backend.SendMessage(msg); err != nil {
 					log.Printf("Error sending message to frontend: %v", err)
 				}
+				fmt.Println("Sent something to my backend")
 			case backend:
 				msg, err := backend.RecvMessage(0)
 				if err != nil {
