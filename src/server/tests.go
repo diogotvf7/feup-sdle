@@ -31,7 +31,7 @@ func TestHashRing() {
 func TestConfig() {
 	t := NewTest("Config")
 
-	config, err := utils.LoadConfig("../config.json", 3030)
+	config, err := utils.LoadConfig("../config.json")
 	heper := []int{
 		3000,
 		3010,

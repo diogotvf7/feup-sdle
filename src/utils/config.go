@@ -11,7 +11,7 @@ type Config struct {
 }
 
 
-func LoadConfig(path string, excludePort int) (*Config, error) {
+func LoadConfig(path string) (*Config, error) {
 	cfgFile, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -24,19 +24,5 @@ func LoadConfig(path string, excludePort int) (*Config, error) {
 		return nil, err
 	}
 	
-	if excludePort > 0 {
-		config.ServerPorts = filterPort(config.ServerPorts, excludePort)
-	}
-
 	return &config, nil
-}
-
-func filterPort(ports []int, excludePort int) []int {
-	var filtered []int
-	for _, port := range ports {
-		if port != excludePort {
-			filtered = append(filtered, port)
-		}
-	}
-	return filtered
 }

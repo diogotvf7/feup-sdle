@@ -23,7 +23,7 @@ func NewDatabaseController(port int, sqlFilePath string, isClient bool) (*Databa
 	if isClient {
 		dbFilePath = fmt.Sprintf("../database/locals/database_%d.db", port)
 	} else {
-		dbFilePath = fmt.Sprintf("../server/database/database_%d.db", port)
+		dbFilePath = fmt.Sprintf("../../server/database/database_%d.db", port)
 	}
 
 	controller := &DatabaseController{
@@ -146,7 +146,7 @@ func (dc *DatabaseController) UpdateListInfo(shoppingList *crdts.ShoppingList) e
 
 	productNames := []string{}
 	for _, item := range shoppingList.Elements() {
-		productNames = append(productNames, item.Name())
+		productNames = append(productNames, item.Name)
 	}
 	if len(productNames) == 0 {
 		_, err = deleteStmt.Exec(shoppingList.Name)
@@ -169,7 +169,8 @@ func (dc *DatabaseController) UpdateListInfo(shoppingList *crdts.ShoppingList) e
 
 	for _, item := range shoppingList.Elements() {
 		quantity := item.Counter.Value()
-		_, err = stmt.Exec(item.Name(), quantity, shoppingList.Name)
+		_, err = stmt.Exec(item.Name, quantity, shoppingList.Name)
+		fmt.Printf("Exected %s with quantity %d on list %s", item.Name, quantity, shoppingList.Name)
 		if err != nil {
 			return fmt.Errorf("failed to insert product: %v", err)
 		}
@@ -177,6 +178,53 @@ func (dc *DatabaseController) UpdateListInfo(shoppingList *crdts.ShoppingList) e
 
 	return nil
 }
+
+func (dc *DatabaseController) GetListId(listName string) (string, error){
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+
+	var id string
+	err = db.QueryRow("SELECT id FROM list WHERE list_name = ?", listName).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("an error occurred: %w", err)
+	}
+	return id, nil
+}
+
+func (dc *DatabaseController) GetListNames() ([]string, error) {
+    var listNames []string
+
+    db, err := sql.Open("sqlite3", dc.DbFilePath)
+    if err != nil {
+        return nil, fmt.Errorf("failed to open database: %w", err)
+    }
+    defer db.Close()
+
+    rows, err := db.Query("SELECT list_name FROM list")
+    if err != nil {
+        return nil, fmt.Errorf("failed to query list names: %w", err)
+    }
+    defer rows.Close()
+
+    for rows.Next() {
+        var listName string
+        if err := rows.Scan(&listName); err != nil {
+            return nil, fmt.Errorf("failed to scan row: %w", err)
+        }
+        listNames = append(listNames, listName)
+    }
+
+    if err := rows.Err(); err != nil {
+        return nil, fmt.Errorf("error during row iteration: %w", err)
+    }
+
+    return listNames, nil
+}
+
+
 
 //TODO: Since list name is unique in the database it does not add a new list to the db. However the user should get feedback for this
 func (dc *DatabaseController) AddList(listName string, listId string) error {

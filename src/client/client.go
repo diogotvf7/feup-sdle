@@ -4,7 +4,7 @@ import (
 	"flag"
 	"log"
 	"os"
-	"sdle/src/client/view"
+	"sdle/src/view"
 	"sdle/src/controller"
 	"sdle/src/database"
 	"sdle/src/router"
@@ -19,7 +19,7 @@ func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 
-	config, err := utils.LoadConfig("../config.json", -1)
+	config, err := utils.LoadConfig("../config.json")
 	if err != nil {
 		log.Fatalf("Failed to read the config: %v", err)
 		os.Exit(1)

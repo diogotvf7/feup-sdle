@@ -7,10 +7,10 @@ import (
 	"sdle/src/crdts"
 )
 
-func Serialize(sl crdts.ShoppingList) []byte {
+func Serialize(sl *crdts.ShoppingList) []byte {
 	var buffer bytes.Buffer
 	encoder := gob.NewEncoder(&buffer)
-	err := encoder.Encode(sl)
+	err := encoder.Encode(*sl)
 	if err != nil {
 		log.Fatalf("Failed to encode ShoppingList: %v", err)
 	}
@@ -18,15 +18,16 @@ func Serialize(sl crdts.ShoppingList) []byte {
 	return buffer.Bytes()
 }
 
-func Deserialize (msg []byte) (crdts.ShoppingList, error) {
+func Deserialize(msg []byte) (*crdts.ShoppingList, error) {
+    shoppingList := &crdts.ShoppingList{}
+    
+    buffer := bytes.NewBuffer(msg)
+    decoder := gob.NewDecoder(buffer)
+    
+    err := decoder.Decode(shoppingList)
+    if err != nil {
+        return nil, err
+    }
 
-	var shoppingList crdts.ShoppingList
-	buffer := bytes.NewBuffer(msg)
-	decoder := gob.NewDecoder(buffer)
-	
-	err := decoder.Decode(&shoppingList)
-	if err != nil {
-		return crdts.ShoppingList{}, err
-	}
-	return shoppingList, nil
+    return shoppingList, nil
 }

@@ -39,10 +39,10 @@ func NewHashRing(replicas int) *HashRing {
  * AddServer - adds the server to the hash ring
  */
 func (hr *HashRing) AddServer(server *Server) {
-	hash := utils.Hash(server.URL)
+	hash := utils.Hash(server.GetUrl())
 
-	hr.serversByHash[hash] = server.URL
-	hr.servers[server.URL] = server
+	hr.serversByHash[hash] = server.GetUrl()
+	hr.servers[server.GetUrl()] = server
 	hr.sortedHash = add_by_hash(hr.sortedHash, hash)
 }
 
@@ -50,17 +50,17 @@ func (hr *HashRing) AddServer(server *Server) {
  * RemoveServer - removes the server from the hash ring
  */
 func (hr *HashRing) RemoveServer(server *Server) {
-	hash := utils.Hash(server.URL)
+	hash := utils.Hash(server.GetUrl())
 
 	delete(hr.serversByHash, hash)
-	delete(hr.servers, server.URL)
+	delete(hr.servers, server.GetUrl())
 	hr.sortedHash = remove_by_hash(hr.sortedHash, hash)
 }
 
 /**
  * GetServer - returns the server that is responsible for data with the given key
  */
-//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS IN THE HASH RING RIGHT NOW 3010 PULLS THE MAJORITY
+//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS 
  func (hr *HashRing) GetServer(key string) *Server {
 	if len(hr.servers) == 0 {
 		return nil
