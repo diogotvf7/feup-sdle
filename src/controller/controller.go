@@ -23,9 +23,8 @@ type Controller struct {
 
 func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr) (*Controller, error) {
 
-	cart := make(map[string]*crdts.ShoppingList)
-
-	if err := createInitialCart(&cart, db); err != nil {
+	cart, err := createInitialCart(db)
+	if err != nil {
 		view.DisplayError(err)
 	}
 
@@ -53,7 +52,7 @@ func (c *Controller) addList(args string) {
 	}
 	listName := parsedArgs[0]
 
-	listNames, err := c.dbController.GetListNames()
+	listNames, err := c.dbController.ReadListNames()
 	if err != nil {
 		c.view.DisplayError(err)
 	}
@@ -68,19 +67,45 @@ func (c *Controller) addList(args string) {
 	sl := crdts.NewAWSet(listName)
 	c.cart[sl.Id] = sl
 
-	c.dbController.AddList(listName, sl.Id)
+	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully", listName))
 
-	c.processCloudUpdate(c.cart[sl.Id])
+	c.processCloudUpdate(sl)
+}
+
+func (c *Controller) joinList(args string) {
+	parsedArgs, err := utils.ParseArgs(args, 2)
+	if err != nil {
+		c.view.DisplayError(err)
+		return
+	}
+
+	id := parsedArgs[0]
+	listName := parsedArgs[1]
+
+	listNames, err := c.dbController.ReadListNames()
+	if err != nil {
+		c.view.DisplayError(err)
+	}
+
+	for _, name := range listNames {
+		if name == listName {
+			c.view.DisplayMessage(fmt.Sprintf("Name %s already exists", listName))
+			return
+		}
+	}
+
+	sl := crdts.NewAwSetWithId(listName, id)
+	c.cart[sl.Id] = sl
+
+	c.dbController.AddList(listName, sl)
+	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' joined successfully", listName))
+	
+	c.processCloudUpdate(sl)
 }
 
 func (c *Controller) getMyLists() {
-	lists, err := c.dbController.ReadLists()
-	var listNames []string
-	for _, list := range lists {
-		listNames = append(listNames, list[0])
-	}
-
+	listNames, err := c.dbController.ReadListNames()
 	if err != nil {
 		c.view.DisplayError(err)
 		return
@@ -106,12 +131,7 @@ func (c *Controller) getListInfo(args string) {
 		c.view.DisplayError(err)
 		return
 	}
-	finishedStatus, err := c.dbController.ReadListInfo(listName)
-	if err != nil {
-		c.view.DisplayError(err)
-		return
-	}
-	c.view.DisplayMessage(fmt.Sprintf("Information for list '%s':\nFinished: %s\nProducts: %v\n", listName, strconv.FormatBool(finishedStatus), products))
+	c.view.DisplayMessage(fmt.Sprintf("Information for list '%s':\nProducts: %v\n", listName, products))
 }
 
 func (c *Controller) addProduct(args string) {
@@ -140,7 +160,8 @@ func (c *Controller) addProduct(args string) {
 		return
 	}
 	c.cart[id].Add(productName, quantity)
-	c.dbController.UpdateListInfo(c.cart[id])
+
+	c.dbController.UpdateListInfo(listName, c.cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' added to list '%s' with quantity %d.\n", productName, listName, quantity))
 
 	c.processCloudUpdate(c.cart[id])
@@ -161,7 +182,7 @@ func (c *Controller) deleteProduct(args string) {
 
 	productName := parsedArgs[1]
 	c.cart[id].Remove(productName)
-	c.dbController.UpdateListInfo(c.cart[id])
+	c.dbController.UpdateListInfo(listName, c.cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' successfully deleted from list '%s'.\n", productName, listName))
 
 	c.processCloudUpdate(c.cart[id])
@@ -189,37 +210,24 @@ func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
 
 	if isIncrement {
 		c.cart[id].Increment(productName, quantity)
-		c.dbController.UpdateListInfo(c.cart[id])
+		c.dbController.UpdateListInfo(listName, c.cart[id])
 		c.view.DisplayMessage(fmt.Sprintf("Product '%s' quantity incremented to %d in list '%s'.\n", productName, quantity, listName))
 	} else {
 		c.cart[id].Decrement(productName, quantity)
-		c.dbController.UpdateListInfo(c.cart[id])
+		c.dbController.UpdateListInfo(listName, c.cart[id])
 		c.view.DisplayMessage(fmt.Sprintf("Product '%s' quantity decremented to %d in list '%s'.\n", productName, quantity, listName))
 	}
 
 	c.processCloudUpdate(c.cart[id])
 }
 
-func createInitialCart(cart *map[string]*crdts.ShoppingList, db *database.DatabaseController) error {
-	userLists, err := db.ReadLists()
+func createInitialCart(db *database.DatabaseController) (map[string]*crdts.ShoppingList , error) {
+	cart, err := db.ReadCart()
+
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(userLists) > 0 {
-		for _, list := range userLists {
-			shoppingList := crdts.NewAwSetWithId(list[0], list[1])
-			products, err := db.ReadListProducts(list[0])
-			if err != nil {
-				return nil
-			}
-			for _, product := range products {
-				productName, quantity := product[0].(string), product[1].(int)
-				shoppingList.Add(productName, quantity)
-			}
-			(*cart)[list[1]] = shoppingList
-		}
-	}
-	return nil
+	return cart, nil
 }
 
 func (c *Controller) processCloudUpdate(sl *crdts.ShoppingList) {
@@ -248,24 +256,21 @@ func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
 	return nil
 }
 
-func (c *Controller) UpdateServer(shoppingList *crdts.ShoppingList) error {
+func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) error {
 
 	fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
+
 	if c.doesListExist(shoppingList.Id) {
 		sl := c.cart[shoppingList.Id]
 		fmt.Println("BEFORE MERGE\n", sl.String())
 
-		if sl == nil {
-			return fmt.Errorf("shoppingList with id %s exists in cart but is nil", shoppingList.Id)
-		}
-
 		sl.Merge(shoppingList)
-
 		fmt.Println("AFTER MERGE\n", sl.String())
-		c.dbController.UpdateListInfo(sl)
+
+		c.dbController.UpdateListInfo(sl.Id, sl)
 	} else {
 		c.cart[shoppingList.Id] = shoppingList
-		c.dbController.AddList(shoppingList.Name, shoppingList.Id)
+		c.dbController.AddList(shoppingList.Id, shoppingList)
 	}
 
 	return nil
@@ -280,8 +285,10 @@ func (c *Controller) RunCommand(input string) {
 
 	command, args := fields[0], strings.Join(fields[1:], " ")
 	switch command {
-	case "create_list", "join_list":
+	case "create_list":
 		c.addList(args)
+	case "join_list":
+		c.joinList(args)
 	case "get_my_lists":
 		c.getMyLists()
 	case "get_list_info":

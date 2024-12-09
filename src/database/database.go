@@ -4,9 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"strings"
-
 	"sdle/src/crdts"
+	"sdle/src/utils"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -63,213 +62,148 @@ func (dc *DatabaseController) createDatabase() error {
 	return nil
 }
 
-func (dc *DatabaseController) ReadLists() ([][]string, error) {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
+func (dc *DatabaseController) ReadCart() (map[string]*crdts.ShoppingList, error) {
+    db, err := sql.Open("sqlite3", dc.DbFilePath)
+    if err != nil {
+        return nil, err
+    }
+    defer db.Close()
 
-	rows, err := db.Query("SELECT list_name, id FROM list")
-	if err != nil {
-		return nil, fmt.Errorf("an error occurred: %w", err)
-	}
-	defer rows.Close()
+    rows, err := db.Query("SELECT key, value FROM Cart")
+    if err != nil {
+        return nil, fmt.Errorf("an error occurred: %w", err)
+    }
+    defer rows.Close()
 
-	var lists [][]string
-	for rows.Next() {
-		var listName string
-		var id string
-		if err := rows.Scan(&listName, &id); err != nil {
-			return nil, err
-		}
-		lists = append(lists, []string{listName, id})
-	}
-	return lists, nil
+    cart := make(map[string]*crdts.ShoppingList)
+
+    for rows.Next() {
+        var value []byte
+        if err := rows.Scan(&value); err != nil {
+            return nil, err
+        }
+        sl, err := utils.Deserialize(value)
+        if err != nil {
+            return nil, err
+        }
+        cart[sl.Id] = sl
+    }
+
+    if err := rows.Err(); err != nil {
+        return nil, err
+    }
+
+    return cart, nil
 }
 
-func (dc *DatabaseController) ReadListInfo(name string) (bool, error) {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return false, err
-	}
-	defer db.Close()
-
-	var finished bool
-	err = db.QueryRow("SELECT finished FROM list WHERE list_name = ?", name).Scan(&finished)
-	if err != nil {
-		return false, fmt.Errorf("an error occurred: %w", err)
-	}
-	return finished, nil
-}
-
-func (dc *DatabaseController) ReadListProducts(name string) ([][2]interface{}, error) {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
-
-	rows, err := db.Query("SELECT product_name, quantity FROM product WHERE list_name = ?", name)
-	if err != nil {
-		return nil, fmt.Errorf("an error occurred: %w", err)
-	}
-	defer rows.Close()
-
-	var products [][2]interface{}
-	for rows.Next() {
-		var productName string
-		var quantity int
-		if err := rows.Scan(&productName, &quantity); err != nil {
-			return nil, err
-		}
-		products = append(products, [2]interface{}{productName, quantity})
-	}
-	return products, nil
-}
-
-func (dc *DatabaseController) UpdateListInfo(shoppingList *crdts.ShoppingList) error {
+func (dc *DatabaseController) AddList(key string, value *crdts.ShoppingList) error {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
-	deleteQuery := `
-	DELETE FROM product WHERE list_name = ? AND product_name NOT IN (?)
-	`
-	deleteStmt, err := db.Prepare(deleteQuery)
+	_, err = db.Exec("INSERT INTO Cart (key, value) VALUES (?, ?)", key, utils.Serialize(value))
 	if err != nil {
-		return fmt.Errorf("failed to prepare delete statement: %v", err)
+		return fmt.Errorf("an error occurred: %w", err)
 	}
-	defer deleteStmt.Close()
-
-	productNames := []string{}
-	for _, item := range shoppingList.Elements() {
-		productNames = append(productNames, item.Name)
-	}
-	if len(productNames) == 0 {
-		_, err = deleteStmt.Exec(shoppingList.Name)
-	} else {
-		_, err = deleteStmt.Exec(shoppingList.Name, strings.Join(productNames, ","))
-	}
-	if err != nil {
-		return fmt.Errorf("failed to delete removed products: %v", err)
-	}
-
-	productQuery := `
-	INSERT or REPLACE INTO product (product_name, quantity, list_name) 
-	VALUES (?, ?, ?)
-	`
-	stmt, err := db.Prepare(productQuery)
-	if err != nil {
-		return fmt.Errorf("failed to prepare product insert statement: %v", err)
-	}
-	defer stmt.Close()
-
-	for _, item := range shoppingList.Elements() {
-		quantity := item.Counter.Value()
-		_, err = stmt.Exec(item.Name, quantity, shoppingList.Name)
-		fmt.Printf("Exected %s with quantity %d on list %s", item.Name, quantity, shoppingList.Name)
-		if err != nil {
-			return fmt.Errorf("failed to insert product: %v", err)
-		}
-	}
-
 	return nil
 }
 
-func (dc *DatabaseController) GetListId(listName string) (string, error){
+func (dc *DatabaseController) ReadListNames() ([]string, error) {
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+    if err != nil {
+        return nil, err
+    }
+    defer db.Close()
+
+    rows, err := db.Query("SELECT key FROM Cart")
+    if err != nil {
+        return nil, fmt.Errorf("an error occurred: %w", err)
+    }
+    defer rows.Close()
+
+    var listNames []string
+    for rows.Next() {
+        var key string
+        if err := rows.Scan(&key); err != nil {
+            return nil, err
+        }
+		listNames = append(listNames, key)
+	}
+    if err := rows.Err(); err != nil {
+        return nil, err
+    }
+
+    return listNames, nil
+
+}
+
+func (dc *DatabaseController) ReadListProducts(key string) ([][2]interface{}, error) {
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+
+	var value []byte
+	err = db.QueryRow("SELECT value FROM Cart WHERE key = ?", key).Scan(&value)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("no entry found for key: %s", key)
+		}
+		return nil, fmt.Errorf("failed to retrieve data: %w", err)
+	}
+
+	sl, err := utils.Deserialize(value)
+	if err != nil {
+		return nil, fmt.Errorf("failed to retrieve data: %w", err)
+	}
+
+	var products [][2]interface{}
+	for _, node := range sl.Elements() {
+		product := [2]interface{}{node.Name, node.Counter.Value()}
+		products = append(products, product)
+	}	
+
+	return products, nil
+}
+
+func (dc *DatabaseController) UpdateListInfo(key string , shoppingList *crdts.ShoppingList) error {
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	value := utils.Serialize(shoppingList)
+	if _, err = db.Exec("INSERT or REPLACE INTO Cart (key, value) VALUES (?, ?)", key, value) ; err != nil {
+		return err
+	}
+	return nil
+}
+
+func (dc *DatabaseController) GetListId(key string) (string, error) {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
 	if err != nil {
 		return "", err
 	}
 	defer db.Close()
 
-	var id string
-	err = db.QueryRow("SELECT id FROM list WHERE list_name = ?", listName).Scan(&id)
+	var value []byte
+	err = db.QueryRow("SELECT value FROM Cart WHERE key = ?", key).Scan(&value)
 	if err != nil {
-		return "", fmt.Errorf("an error occurred: %w", err)
+		if err == sql.ErrNoRows {
+			return "", fmt.Errorf("no entry found for key: %s", key)
+		}
+		return "", fmt.Errorf("failed to retrieve data: %w", err)
 	}
-	return id, nil
+
+	sl, err := utils.Deserialize(value)
+	if err != nil {
+		return "", fmt.Errorf("failed to deserialize data: %w", err)
+	}
+
+	return sl.Id, nil
 }
 
-func (dc *DatabaseController) GetListNames() ([]string, error) {
-    var listNames []string
-
-    db, err := sql.Open("sqlite3", dc.DbFilePath)
-    if err != nil {
-        return nil, fmt.Errorf("failed to open database: %w", err)
-    }
-    defer db.Close()
-
-    rows, err := db.Query("SELECT list_name FROM list")
-    if err != nil {
-        return nil, fmt.Errorf("failed to query list names: %w", err)
-    }
-    defer rows.Close()
-
-    for rows.Next() {
-        var listName string
-        if err := rows.Scan(&listName); err != nil {
-            return nil, fmt.Errorf("failed to scan row: %w", err)
-        }
-        listNames = append(listNames, listName)
-    }
-
-    if err := rows.Err(); err != nil {
-        return nil, fmt.Errorf("error during row iteration: %w", err)
-    }
-
-    return listNames, nil
-}
-
-
-
-//TODO: Since list name is unique in the database it does not add a new list to the db. However the user should get feedback for this
-func (dc *DatabaseController) AddList(listName string, listId string) error {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.Exec("INSERT INTO list (id, list_name, user_id) VALUES (?, ?, ?)", listId, listName, dc.Port)
-	if err != nil {
-		return fmt.Errorf("an error occurred: %w", err)
-	}
-	return nil
-}
-
-/* func (dc *DatabaseController) DeleteList(url string) error {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	res, err := db.Exec("DELETE FROM list WHERE list_name = ?", url)
-	if err != nil {
-		return fmt.Errorf("an error occurred: %w", err)
-	}
-
-	rowsAffected, _ := res.RowsAffected()
-	if rowsAffected == 0 {
-		fmt.Printf("No list found with URL '%s'.\n", url)
-	}
-	return nil
-} */
-
-/* func (dc *DatabaseController) UpdateListStatus(url string, status bool) error {
-	db, err := sql.Open("sqlite3", dc.DbFilePath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	_, err = db.Exec("UPDATE list SET finished = ? WHERE list_name = ?", status, url)
-	if err != nil {
-		return fmt.Errorf("an error occurred: %w", err)
-	}
-	return nil
-} */

@@ -20,6 +20,7 @@ type ShoppingList struct { // Causal AWSet
 	Cc      *CC
 }
 
+//TODO ADD FINISHED 
 func NewAWSet(name string) *ShoppingList {
 	id := uuid.New().String()
 
