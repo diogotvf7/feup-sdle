@@ -10,36 +10,36 @@ import "fmt"
 // (p, n) U (p′, n′) = (p U p′, n U n′)
 
 type GCounter struct {
-	counters map[string]int
+	Counters map[string]int
 }
 
 func NewGCounter() *GCounter {
-	return &GCounter{counters: make(map[string]int)}
+	return &GCounter{Counters: make(map[string]int)}
 }
 
 func (gc *GCounter) Inc(replica string, quantity int) {
-	gc.counters[replica] += quantity
+	gc.Counters[replica] += quantity
 }
 
 func (gc *GCounter) Value() int {
 	sum := 0
-	for _, v := range gc.counters {
+	for _, v := range gc.Counters {
 		sum += v
 	}
 	return sum
 }
 
 func (gc *GCounter) Merge(other *GCounter) {
-	for k, v := range other.counters {
-		if gc.counters[k] < v {
-			gc.counters[k] = v
+	for k, v := range other.Counters {
+		if gc.Counters[k] < v {
+			gc.Counters[k] = v
 		}
 	}
 }
 
 type PNCounter struct {
-	positive *GCounter
-	negative *GCounter
+	Positive *GCounter
+	Negative *GCounter
 }
 
 func NewPNCounter(quantity int) *PNCounter {
@@ -53,32 +53,32 @@ func NewPNCounter(quantity int) *PNCounter {
 	}
 
 	return &PNCounter{
-		positive: pos,
-		negative: neg,
+		Positive: pos,
+		Negative: neg,
 	}
 }
 
 func (pnc *PNCounter) Inc(replica string, quantity int) {
-	pnc.positive.Inc(replica, quantity)
+	pnc.Positive.Inc(replica, quantity)
 }
 
 func (pnc *PNCounter) Dec(replica string, quantity int) {
-	pnc.negative.Inc(replica, quantity)
+	pnc.Negative.Inc(replica, quantity)
 }
 
 func (pnc *PNCounter) Value() int {
-	return pnc.positive.Value() - pnc.negative.Value()
+	return pnc.Positive.Value() - pnc.Negative.Value()
 }
 
 func (pnc *PNCounter) Merge(other *PNCounter) {
-	pnc.positive.Merge(other.positive)
-	pnc.negative.Merge(other.negative)
+	pnc.Positive.Merge(other.Positive)
+	pnc.Negative.Merge(other.Negative)
 }
 
 func (gc *GCounter) String() string {
-	return "{ " + fmt.Sprint(gc.counters) + " }"
+	return "{ " + fmt.Sprint(gc.Counters) + " }"
 }
 
 func (pnc *PNCounter) String() string {
-	return "{\n     positive: " + pnc.positive.String() + "\n     negative: " + pnc.negative.String() + "\n}"
+	return "{\n     Positive: " + pnc.Positive.String() + "\n     Negative: " + pnc.Negative.String() + "\n}"
 }

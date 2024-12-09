@@ -4,11 +4,13 @@ import (
 	"flag"
 	"log"
 	"os"
-	"sdle/src/client/view"
+	"sdle/src/view"
 	"sdle/src/controller"
 	"sdle/src/database"
+	"sdle/src/router"
 	"sdle/src/utils"
 	"strings"
+	"time"
 
 	"github.com/pebbe/zmq4"
 )
@@ -17,16 +19,35 @@ func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 
+	config, err := utils.LoadConfig("../config.json")
+	if err != nil {
+		log.Fatalf("Failed to read the config: %v", err)
+		os.Exit(1)
+	}
+
 	context, err := zmq4.NewContext()
 	if err != nil {
 		log.Fatalf("Failed to create ZMQ context: %v", err)
 	}
 	defer context.Term()
 
-	sqlFilePath := "src/database/schema.sql"
+	socket, err := context.NewSocket(zmq4.REQ)
+	if err != nil {
+		log.Fatalf("Failed to create DEALER socket: %v", err)
+	}
+	defer socket.Close()
+	socket.SetRcvtimeo(5000 * time.Millisecond) 
+
+	rm, err := router.NewRouterMngr(config.RoutersPorts, socket, 0)
+	if err != nil{
+		log.Println("Error connecting to router")
+	}
+	utils.MonitorHeartbeats(rm)
+
+	sqlFilePath := "../database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
 	if err != nil {
-		os.Exit(1)
+		log.Fatalf("Failed to connect to the database: %v", err)
 	}
 
 	view, err := view.NewCLIView()
@@ -34,7 +55,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	controller, err := controller.NewController(dbController, view)
+	controller, err := controller.NewController(dbController, view, socket, rm)
 	if err != nil {
 		os.Exit(1)
 	}
