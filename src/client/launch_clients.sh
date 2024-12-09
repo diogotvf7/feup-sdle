@@ -1,4 +1,4 @@
-PORTS=(5500)
+PORTS=(5500 6000)
 FILENAME="client.go"
 
 for PORT in "${PORTS[@]}"; do

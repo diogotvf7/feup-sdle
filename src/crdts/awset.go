@@ -21,23 +21,23 @@ type ShoppingList struct { // Causal AWSet
 }
 
 //TODO ADD FINISHED 
-func NewAWSet(name string) *ShoppingList {
+func NewAWSet(name string, userId string) *ShoppingList {
 	id := uuid.New().String()
 
 	return &ShoppingList{
 		Name:    name,
 		Id:      id,
 		Nodes:   make(map[string]Item),
-		Cc:      NewCasualContext(id),
+		Cc:      NewCasualContext(userId),
 	}
 }
 
-func NewAwSetWithId(name string, id string) *ShoppingList {
+func NewAwSetWithId(name string, id string, userId string) *ShoppingList {
 	return &ShoppingList{
 		Name : name, 
 		Id   : id,
 		Nodes:   make(map[string]Item),
-		Cc:      NewCasualContext(id),
+		Cc:      NewCasualContext(userId),
 	}
 }
 
@@ -90,6 +90,12 @@ func (s *ShoppingList) Merge(other *ShoppingList) {
 	})
 	s.Nodes = nodes
 	s.Cc.Merge(other.Cc)
+	
+	for _, node := range s.Nodes {
+		if otherNode, exists := other.Nodes[node.Name]; exists {
+			node.Counter.Merge(otherNode.Counter)
+		}
+	}
 }
 
 func f(nodes map[string]Item, causality *CC) map[string]Item {

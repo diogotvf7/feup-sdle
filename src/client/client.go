@@ -4,11 +4,12 @@ import (
 	"flag"
 	"log"
 	"os"
-	"sdle/src/view"
 	"sdle/src/controller"
 	"sdle/src/database"
 	"sdle/src/router"
 	"sdle/src/utils"
+	"sdle/src/view"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	controller, err := controller.NewController(dbController, view, socket, rm)
+	controller, err := controller.NewController(dbController, view, socket, rm, strconv.Itoa(*port))
 	if err != nil {
 		os.Exit(1)
 	}

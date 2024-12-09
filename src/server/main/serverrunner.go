@@ -120,7 +120,7 @@ func main() {
 	}
 
 	view, _ := view.NewCLIView()
-	controller, err := controller.NewController(db, view, rl, rm)
+	controller, err := controller.NewController(db, view, rl, rm, strconv.Itoa(*port))
 	if err != nil {
 		os.Exit(1)
 	}
@@ -154,6 +154,7 @@ func listen_to_router(sr *ServerRunnerInfo) {
 			log.Fatalf("error listening: %v", err)
 		}
 
+		//TODO: Needs to go out
 		if _, err := sr.rl.SendMessage([]byte("ACK")); err != nil {
 			log.Printf("Error sending acknowledgment: %v", err)
 		}
@@ -165,7 +166,7 @@ func listen_to_router(sr *ServerRunnerInfo) {
 			if err = sr.cl.UpdateServerDatabase(sl); err != nil {
 				log.Fatalf("error merging lists: %v", err)
 			}
-			//TODO: send to the router
+		//TODO: send to the router
 		} else {
 			sr.rtr.SendMessage(serverResponsible.GetPort(), msg)
 			if _, err := sr.rtr.RecvMessage(0); err != nil {

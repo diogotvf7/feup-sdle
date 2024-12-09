@@ -19,9 +19,10 @@ type Controller struct {
 	cart         map[string]*crdts.ShoppingList
 	soc          *zmq4.Socket
 	rm           *router.RouterMngr
+	userId       string   
 }
 
-func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr) (*Controller, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr, userId string) (*Controller, error) {
 
 	cart, err := createInitialCart(db)
 	if err != nil {
@@ -34,6 +35,7 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 		cart:         cart,
 		soc:          soc,
 		rm:           rm,
+		userId: 	  userId,
 	}, nil
 }
 
@@ -64,11 +66,12 @@ func (c *Controller) addList(args string) {
 		}
 	}
 
-	sl := crdts.NewAWSet(listName)
+	sl := crdts.NewAWSet(listName, c.userId)
 	c.cart[sl.Id] = sl
 
 	c.dbController.AddList(listName, sl)
-	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully", listName))
+	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully\n", listName))
+	c.view.DisplayMessage(fmt.Sprintf("The id for this shopping list is '%s' . Share it only with people who should have acess to this list\n", sl.Id))
 
 	c.processCloudUpdate(sl)
 }
@@ -95,7 +98,7 @@ func (c *Controller) joinList(args string) {
 		}
 	}
 
-	sl := crdts.NewAwSetWithId(listName, id)
+	sl := crdts.NewAwSetWithId(listName, id, c.userId)
 	c.cart[sl.Id] = sl
 
 	c.dbController.AddList(listName, sl)
