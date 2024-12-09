@@ -162,7 +162,7 @@ func listen_to_router(sr *ServerRunnerInfo) {
 
 		if isResponsible {
 
-			if err = sr.cl.UpdateServer(sl); err != nil {
+			if err = sr.cl.UpdateServerDatabase(sl); err != nil {
 				log.Fatalf("error merging lists: %v", err)
 			}
 			//TODO: send to the router
@@ -187,7 +187,7 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 			log.Fatalf("error deserializing message: %v", err)
 		}
 
-		if err = sr.cl.UpdateServer(sl); err != nil {
+		if err = sr.cl.UpdateServerDatabase(sl); err != nil {
 			log.Fatalf("error merging lists: %v", err)
 		}
 

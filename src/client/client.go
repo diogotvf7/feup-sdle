@@ -63,7 +63,7 @@ func main() {
 	//TODO: Delete List ? What should be the behavior
 	commands := map[string]string{
 		"create_list":             "create_list <name>",
-		"join_list":               "join_list <name>",
+		"join_list":               "join_list <id> <name>",
 		"get_my_lists":            "get_my_lists",
 		"get_list_info":           "get_list_info <list_name>",
 		"add_product":             "add_product <list_name> <product> <quantity>",
