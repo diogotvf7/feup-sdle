@@ -24,7 +24,8 @@ type ServerRunnerInfo struct {
 	out *zmq4.Socket
 	//Socket to Receive Messages from the router
 	rl *zmq4.Socket
-	//Sockets to Send/Receive Shoppings Lists from other servers
+
+	// Sockets to Send/Receive Shoppings Lists from other servers
 	rtr *zmq4.Socket
 	dlr *zmq4.Socket
 

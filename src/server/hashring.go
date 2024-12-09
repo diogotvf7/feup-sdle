@@ -60,8 +60,8 @@ func (hr *HashRing) RemoveServer(server *Server) {
 /**
  * GetServer - returns the server that is responsible for data with the given key
  */
-//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS 
- func (hr *HashRing) GetServer(key string) *Server {
+//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS
+func (hr *HashRing) GetServer(key string) *Server {
 	if len(hr.servers) == 0 {
 		return nil
 	}
