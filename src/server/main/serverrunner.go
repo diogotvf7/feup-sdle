@@ -13,39 +13,181 @@ import (
 	"sdle/src/utils"
 	"sdle/src/view"
 	"strconv"
+	"sync"
 
 	"github.com/pebbe/zmq4"
 )
 
+const FANOUT = 3
+
 type ServerRunnerInfo struct {
-	port string
-	//Sockets to Gossip
-	in  *zmq4.Socket
-	out *zmq4.Socket
-	//Socket to Receive Messages from the router
+	port    int
+	context *zmq4.Context
+
+	hr *server.HashRing
+	cl *controller.Controller
+
+	// Sockets for Gossip
+	in *zmq4.Socket
+
+	// Socket to Receive Messages from the router
 	rl *zmq4.Socket
 
 	// Sockets to Send/Receive Shoppings Lists from other servers
 	rtr *zmq4.Socket
 	dlr *zmq4.Socket
-
-	hr *server.HashRing
-	cl *controller.Controller
 }
 
-func NewServerRunner(port string, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket,
+func NewServerRunner(port int, context *zmq4.Context, in *zmq4.Socket, rl *zmq4.Socket,
 	hr *server.HashRing, cl *controller.Controller, rtr *zmq4.Socket,
 	dlr *zmq4.Socket) *ServerRunnerInfo {
 	return &ServerRunnerInfo{
-		port: port,
-		in:   in,
-		out:  out,
-		rl:   rl,
-		hr:   hr,
-		cl:   cl,
-		rtr:  rtr,
-		dlr:  dlr,
+		port:    port,
+		context: context,
+		in:      in,
+		rl:      rl,
+		hr:      hr,
+		cl:      cl,
+		rtr:     rtr,
+		dlr:     dlr,
 	}
+}
+
+func send_gossip(sr *ServerRunnerInfo) {
+	res := make([]bool, FANOUT)
+	var wg sync.WaitGroup
+	for { // usar noção de infected
+		selected_servers := sr.hr.SelectRandom(FANOUT)
+		for i, s := range selected_servers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				socket, _ := sr.context.NewSocket(zmq4.REQ)
+				defer socket.Close()
+
+				URL := fmt.Sprintf("tcp://127.0.0.1:%d", s.Port+utils.GOSSIP_IN_OFFSET)
+				if err := socket.Bind(URL); err != nil {
+					fmt.Println("Error connecting:", err)
+				}
+
+				if _, err := socket.SendMessage(sr.hr.Serialize()); err != nil {
+					log.Fatalf("error sending message: %v", err)
+				}
+
+				msg, err := socket.RecvMessage(0)
+				if err != nil {
+					log.Fatalf("error receiving message: %v", err)
+				}
+
+				if string(msg[0]) == "ACK" {
+					res[i] = true
+				} else {
+					rhr, err := server.DeserializeHashRing(msg[0])
+					if err != nil {
+						log.Fatalf("error deserializing message: %v", err)
+					}
+
+					res[i] = sr.hr.Merge(rhr)
+				}
+			}()
+		}
+		wg.Wait()
+		if utils.AllTrue(res) {
+			break
+		}
+	}
+}
+
+func listen_to_gossip(sr *ServerRunnerInfo) {
+	mu := sync.Mutex{}
+
+	for {
+		msg, err := sr.in.RecvMessage(0)
+		if err != nil {
+			log.Fatalf("error listening: %v", err)
+		}
+
+		rhr, err := server.DeserializeHashRing(msg[0])
+		if err != nil {
+			log.Fatalf("error deserializing message: %v", err)
+		}
+
+		mu.Lock()
+		var uptodate bool = sr.hr.Merge(rhr)
+		mu.Unlock()
+
+		if uptodate {
+			if _, err := sr.in.SendMessage([]byte("ACK")); err != nil {
+				log.Printf("Error sending ACK: %v", err)
+			}
+		} else {
+			if _, err := sr.in.SendMessage(sr.hr.Serialize()); err != nil {
+				log.Fatalf("error sending message: %v", err)
+			}
+		}
+
+		// go send_gossip(sr) // não chamar sempre send_gossip. Usar noção de infected
+	}
+}
+
+func listen_to_router(sr *ServerRunnerInfo) {
+	for {
+		msg, err := sr.rl.RecvMessageBytes(0)
+		if err != nil {
+			log.Fatalf("error listening: %v", err)
+		}
+
+		if _, err := sr.rl.SendMessage([]byte("ACK")); err != nil {
+			log.Printf("Error sending acknowledgment: %v", err)
+		}
+
+		isResponsible, serverResponsible, sl := is_server_responsible(msg[0], sr.hr, sr.port)
+
+		if isResponsible {
+
+			if err = sr.cl.UpdateServerDatabase(sl); err != nil {
+				log.Fatalf("error merging lists: %v", err)
+			}
+			//TODO: send to the router
+		} else {
+			sr.rtr.SendMessage(serverResponsible.Port, msg)
+			if _, err := sr.rtr.RecvMessage(0); err != nil {
+				log.Fatalf("Error receiving reply: %v", err)
+			}
+		}
+	}
+}
+
+func listen_to_nodes(sr *ServerRunnerInfo) {
+	for {
+		msg, err := sr.dlr.RecvMessageBytes(0)
+		if err != nil {
+			log.Fatalf("error receiving message: %v", err)
+		}
+
+		sl, err := utils.Deserialize(msg[0])
+		if err != nil {
+			log.Fatalf("error deserializing message: %v", err)
+		}
+
+		if err = sr.cl.UpdateServerDatabase(sl); err != nil {
+			log.Fatalf("error merging lists: %v", err)
+		}
+
+		//TODO: send to the router
+
+		sr.dlr.Send("ACK", 0)
+	}
+}
+
+func is_server_responsible(msg []byte, hr *server.HashRing, port int) (bool, *server.Server, *crdts.ShoppingList) {
+	sl, err := utils.Deserialize(msg)
+	if err != nil {
+		log.Fatalf("error deserializing : %v", err)
+	}
+
+	server := hr.GetServer(sl.Id)
+	return server.Port == port, server, sl
 }
 
 func main() {
@@ -63,9 +205,9 @@ func main() {
 		log.Fatalf("Failed to read the config: %v", err)
 		os.Exit(1)
 	}
-	hr := server.NewHashRing(len(config.ServerPorts))
+	hr := server.NewHashRing(len(config.ServerPorts), 4)
 	for _, node := range config.ServerPorts {
-		server := server.NewServer(strconv.Itoa(node), fmt.Sprintf("tcp://127.0.0.1:%d", node))
+		server := server.NewServer(node, fmt.Sprintf("tcp://127.0.0.1:%d", node))
 		hr.AddServer(server)
 	}
 
@@ -127,83 +269,11 @@ func main() {
 	}
 
 	//TODO: Should probably send to the controller the pub socket to send the information
-	sr_info := NewServerRunner(strconv.Itoa(*port), in, out, rl, hr, controller, rtr, dlr)
+	sr_info := NewServerRunner(*port, context, in, rl, hr, controller, rtr, dlr)
 
-	go gossip(sr_info)
+	go listen_to_gossip(sr_info)
 	go listen_to_router(sr_info)
 	go listen_to_nodes(sr_info)
 
 	select {}
-}
-
-func gossip(sr *ServerRunnerInfo) {
-	for {
-		_, err := sr.in.Recv(0)
-		if err != nil {
-			fmt.Println("Error receiving message: ", err)
-			continue
-		}
-		fmt.Println("Received message")
-
-	}
-}
-
-func listen_to_router(sr *ServerRunnerInfo) {
-	for {
-		msg, err := sr.rl.RecvMessageBytes(0)
-		if err != nil {
-			log.Fatalf("error listening: %v", err)
-		}
-
-		if _, err := sr.rl.SendMessage([]byte("ACK")); err != nil {
-			log.Printf("Error sending acknowledgment: %v", err)
-		}
-
-		isResponsible, serverResponsible, sl := is_server_responsible(msg[0], sr.hr, sr.port)
-
-		if isResponsible {
-
-			if err = sr.cl.UpdateServer(sl); err != nil {
-				log.Fatalf("error merging lists: %v", err)
-			}
-			//TODO: send to the router
-		} else {
-			sr.rtr.SendMessage(serverResponsible.GetPort(), msg)
-			if _, err := sr.rtr.RecvMessage(0); err != nil {
-				log.Fatalf("Error receiving reply: %v", err)
-			}
-		}
-	}
-}
-
-func listen_to_nodes(sr *ServerRunnerInfo) {
-	for {
-		msg, err := sr.dlr.RecvMessageBytes(0)
-		if err != nil {
-			log.Fatalf("error receiving message: %v", err)
-		}
-
-		sl, err := utils.Deserialize(msg[0])
-		if err != nil {
-			log.Fatalf("error deserializing message: %v", err)
-		}
-
-		if err = sr.cl.UpdateServer(sl); err != nil {
-			log.Fatalf("error merging lists: %v", err)
-		}
-
-		//TODO: send to the router
-
-		sr.dlr.Send("ACK", 0)
-	}
-}
-
-func is_server_responsible(msg []byte, hr *server.HashRing, port string) (bool, *server.Server, *crdts.ShoppingList) {
-	sl, err := utils.Deserialize(msg)
-	if err != nil {
-		log.Fatalf("error deserializing : %v", err)
-	}
-
-	server := hr.GetServer(sl.Id)
-	return server.GetPort() == port, server, sl
 }

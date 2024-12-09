@@ -3,6 +3,7 @@ package utils
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
 	"log"
 	"sdle/src/crdts"
 )
@@ -26,6 +27,7 @@ func Deserialize(msg []byte) (*crdts.ShoppingList, error) {
     
     err := decoder.Decode(shoppingList)
     if err != nil {
+		fmt.Println("Error deserializing")
         return nil, err
     }
 

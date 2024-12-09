@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"encoding/gob"
+	"log"
+	"math/rand"
 	"sdle/src/utils"
 	"slices"
 	"sort"
+	"time"
 )
 
 // Hash Ring Operations - https://highscalability.com/consistent-hashing-algorithm/
@@ -20,16 +25,16 @@ import (
  * on the ring making it easier to add and remove servers from the ring
  */
 type HashRing struct {
-	servers       map[string]*Server
-	sortedHash    []uint64
+	Servers       map[string]*Server
+	sortedHashes  []uint64
 	serversByHash map[uint64]string
 	replicas      int
 }
 
-func NewHashRing(replicas int) *HashRing {
+func NewHashRing(replicas int, fanout int) *HashRing {
 	return &HashRing{
-		servers:       make(map[string]*Server),
-		sortedHash:    []uint64{},
+		Servers:       make(map[string]*Server),
+		sortedHashes:  []uint64{},
 		serversByHash: make(map[uint64]string),
 		replicas:      replicas,
 	}
@@ -39,22 +44,26 @@ func NewHashRing(replicas int) *HashRing {
  * AddServer - adds the server to the hash ring
  */
 func (hr *HashRing) AddServer(server *Server) {
-	hash := utils.Hash(server.GetUrl())
+	if _, ok := hr.Servers[server.URL]; ok {
+		return
+	}
 
-	hr.serversByHash[hash] = server.GetUrl()
-	hr.servers[server.GetUrl()] = server
-	hr.sortedHash = add_by_hash(hr.sortedHash, hash)
+	hash := utils.Hash(server.URL)
+
+	hr.serversByHash[hash] = server.URL
+	hr.Servers[server.URL] = server
+	hr.sortedHashes = add_by_hash(hr.sortedHashes, hash)
 }
 
 /**
  * RemoveServer - removes the server from the hash ring
  */
 func (hr *HashRing) RemoveServer(server *Server) {
-	hash := utils.Hash(server.GetUrl())
+	hash := utils.Hash(server.URL)
 
 	delete(hr.serversByHash, hash)
-	delete(hr.servers, server.GetUrl())
-	hr.sortedHash = remove_by_hash(hr.sortedHash, hash)
+	delete(hr.Servers, server.URL)
+	hr.sortedHashes = remove_by_hash(hr.sortedHashes, hash)
 }
 
 /**
@@ -62,22 +71,44 @@ func (hr *HashRing) RemoveServer(server *Server) {
  */
 //TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS
 func (hr *HashRing) GetServer(key string) *Server {
-	if len(hr.servers) == 0 {
+	if len(hr.Servers) == 0 {
 		return nil
 	}
 
 	hash := utils.Hash(key)
-	idx := sort.Search(len(hr.sortedHash), func(i int) bool {
-		return hr.sortedHash[i] >= hash
+	idx := sort.Search(len(hr.sortedHashes), func(i int) bool {
+		return hr.sortedHashes[i] >= hash
 	})
 
-	if idx == len(hr.sortedHash) {
+	if idx == len(hr.sortedHashes) {
 		idx = 0
 	}
 
-	serverHash := hr.sortedHash[idx]
+	serverHash := hr.sortedHashes[idx]
 	serverID := hr.serversByHash[serverHash]
-	return hr.servers[serverID]
+	return hr.Servers[serverID]
+}
+
+func (hr *HashRing) Merge(other *HashRing) bool {
+	if slices.Equal(hr.sortedHashes, other.sortedHashes) {
+		return true
+	}
+	for _, server := range other.Servers {
+		hr.AddServer(server)
+	}
+	return false
+}
+
+func (hr *HashRing) SelectRandom(fanout int) []*Server {
+	selected := []*Server{}
+	rand.New(rand.NewSource(time.Now().Unix()))
+	for i := 0; i < fanout; i++ {
+		random := rand.Intn(len(hr.sortedHashes))
+		hash := hr.sortedHashes[random]
+		name := hr.serversByHash[hash]
+		selected = append(selected, hr.Servers[name])
+	}
+	return selected
 }
 
 /**
@@ -98,6 +129,28 @@ func findClosest(array []uint64, item uint64) int {
 
 	}
 	return result
+}
+
+func (hr *HashRing) Serialize() []byte {
+	var buffer bytes.Buffer
+	encoder := gob.NewEncoder(&buffer)
+	err := encoder.Encode(*hr)
+	if err != nil {
+		log.Fatalf("Failed to encode ShoppingList: %v", err)
+	}
+
+	return buffer.Bytes()
+}
+
+func DeserializeHashRing(data string) (*HashRing, error) {
+	decoder := gob.NewDecoder(bytes.NewReader([]byte(data)))
+	var hr HashRing
+	err := decoder.Decode(&hr)
+	if err != nil {
+		return nil, err
+	}
+
+	return &hr, nil
 }
 
 func add_by_hash(array []uint64, hash uint64) []uint64 {

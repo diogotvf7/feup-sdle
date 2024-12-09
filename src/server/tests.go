@@ -9,13 +9,13 @@ import (
 func TestHashRing() {
 	t := NewTest("HashRing")
 
-	hr := NewHashRing(3)
+	hr := NewHashRing(3, 1)
 
-	s1 := NewServer("Node 1", "url/1")
-	s2 := NewServer("Node 2", "url/2")
-	s3 := NewServer("Node 3", "url/3")
-	s4 := NewServer("Node 4", "url/4")
-	s5 := NewServer("Node 5", "url/5")
+	s1 := NewServer(1, "url/1")
+	s2 := NewServer(2, "url/2")
+	s3 := NewServer(3, "url/3")
+	s4 := NewServer(4, "url/4")
+	s5 := NewServer(5, "url/5")
 
 	hr.AddServer(s1)
 	hr.AddServer(s2)
@@ -23,9 +23,9 @@ func TestHashRing() {
 	hr.AddServer(s4)
 	hr.AddServer(s5)
 
-	t.check(len(hr.sortedHash) == 5)
+	t.check(len(hr.sortedHashes) == 5)
 
-	fmt.Println(hr.sortedHash)
+	fmt.Println(hr.sortedHashes)
 }
 
 func TestConfig() {
@@ -39,8 +39,8 @@ func TestConfig() {
 		3030,
 	}
 
-	t.check(err == nil)            //1
-	t.check(config != nil)         //2
+	t.check(err == nil)                        //1
+	t.check(config != nil)                     //2
 	t.check(len(config.ServerPorts) == 3)      //3
 	t.check(config.ServerPorts[0] == heper[0]) //4
 	t.check(config.ServerPorts[1] == heper[1]) //5

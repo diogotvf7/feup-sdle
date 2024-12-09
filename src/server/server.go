@@ -1,21 +1,13 @@
 package server
 
 type Server struct {
-	port string
-	url  string
+	Port int
+	URL  string
 }
 
-func NewServer(Name string, URL string) *Server {
+func NewServer(port int, url string) *Server {
 	return &Server{
-		port: Name,
-		url:  URL,
+		Port: port,
+		URL:  url,
 	}
-}
-
-func (s *Server) GetPort() string {
-	return s.port
-}
-
-func (s *Server) GetUrl() string {
-	return s.url
 }
