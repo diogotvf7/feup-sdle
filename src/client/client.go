@@ -122,10 +122,12 @@ func listen_to_proxy(sub *zmq4.Socket, c *controller.Controller) {
 
 		topic := msgParts[0]
 		sl, err := utils.Deserialize([]byte(msgParts[1]))
-		c.DbController.UpdateListInfo(sl.Name, sl)
-		c.Cart[sl.Id] = sl
 
-		//Todo: Fazer getter em vez de usar fields públicos
+		dbController := c.GetDbController()
+		cart := c.GetCart()
+
+		dbController.UpdateListInfo(sl.Name, sl)
+		cart[sl.Id] = sl
 
 		fmt.Println("Topic:", topic)
 		fmt.Println("shopping list:", sl)
