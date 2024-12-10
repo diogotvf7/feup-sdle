@@ -1,9 +1,9 @@
-PORTS=(5500 5510)
+PORTS=(5500 6000)
 FILENAME="client.go"
 
 for PORT in "${PORTS[@]}"; do
-  echo "Starting client on port $PORT in a new xterm window..."
-  xterm -hold -e "go run $FILENAME -port=$PORT" &
+  echo "Starting client on port $PORT in a new terminal..."
+  gnome-terminal -- bash -c "go run $FILENAME -port=$PORT; exec bash"
 done
 
 wait
