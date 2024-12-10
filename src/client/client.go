@@ -58,8 +58,6 @@ func main() {
 	}
 	utils.MonitorHeartbeats(rmSub)
 
-	go listen_to_proxy(sub)
-
 	sqlFilePath := "../database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
 	if err != nil {
@@ -75,6 +73,8 @@ func main() {
 	if err != nil {
 		os.Exit(1)
 	}
+
+	go listen_to_proxy(sub, controller)
 
 	//TODO: Delete List ? What should be the behavior
 	commands := map[string]string{
@@ -112,7 +112,7 @@ func main() {
 	}
 }
 
-func listen_to_proxy(sub *zmq4.Socket) {
+func listen_to_proxy(sub *zmq4.Socket, c *controller.Controller) {
 	for {
 		msgParts, err := sub.RecvMessage(0)
 		if err != nil {
@@ -122,11 +122,13 @@ func listen_to_proxy(sub *zmq4.Socket) {
 
 		topic := msgParts[0]
 		sl, err := utils.Deserialize([]byte(msgParts[1]))
+		c.DbController.UpdateListInfo(sl.Name, sl)
+		c.Cart[sl.Id] = sl
+
+		//Todo: Fazer getter em vez de usar fields públicos
 
 		fmt.Println("Topic:", topic)
 		fmt.Println("shopping list:", sl)
-
-		//need to deal with the updating logics
 
 	}
 }
