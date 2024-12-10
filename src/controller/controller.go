@@ -18,11 +18,12 @@ type Controller struct {
 	view         *view.CLIView
 	cart         map[string]*crdts.ShoppingList
 	soc          *zmq4.Socket
+	subSoc       *zmq4.Socket
 	rm           *router.RouterMngr
-	userId       string   
+	userId       string
 }
 
-func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr, userId string) (*Controller, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, subSoc *zmq4.Socket, rm *router.RouterMngr, userId string) (*Controller, error) {
 
 	cart, err := createInitialCart(db)
 	if err != nil {
@@ -34,8 +35,9 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 		view:         view,
 		cart:         cart,
 		soc:          soc,
+		subSoc:       subSoc,
 		rm:           rm,
-		userId: 	  userId,
+		userId:       userId,
 	}, nil
 }
 
@@ -72,6 +74,7 @@ func (c *Controller) addList(args string) {
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully\n", listName))
 	c.view.DisplayMessage(fmt.Sprintf("The id for this shopping list is '%s' . Share it only with people who should have acess to this list\n", sl.Id))
+	c.subSoc.SetSubscribe(sl.Id)
 
 	c.processCloudUpdate(sl)
 }
@@ -103,7 +106,8 @@ func (c *Controller) joinList(args string) {
 
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' joined successfully", listName))
-	
+	c.subSoc.SetSubscribe(sl.Id)
+
 	c.processCloudUpdate(sl)
 }
 
@@ -224,7 +228,7 @@ func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
 	c.processCloudUpdate(c.cart[id])
 }
 
-func createInitialCart(db *database.DatabaseController) (map[string]*crdts.ShoppingList , error) {
+func createInitialCart(db *database.DatabaseController) (map[string]*crdts.ShoppingList, error) {
 	cart, err := db.ReadCart()
 
 	if err != nil {
