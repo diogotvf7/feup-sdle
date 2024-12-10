@@ -263,9 +263,9 @@ func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
 	return nil
 }
 
-func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) error {
-
+func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*crdts.ShoppingList, error) {
 	fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
+	var updatedList *crdts.ShoppingList
 
 	if c.doesListExist(shoppingList.Id) {
 		sl := c.cart[shoppingList.Id]
@@ -275,12 +275,14 @@ func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) erro
 		fmt.Println("AFTER MERGE\n", sl.String())
 
 		c.dbController.UpdateListInfo(sl.Id, sl)
+		updatedList = sl
 	} else {
 		c.cart[shoppingList.Id] = shoppingList
 		c.dbController.AddList(shoppingList.Id, shoppingList)
+		updatedList = shoppingList
 	}
 
-	return nil
+	return updatedList, nil
 }
 
 // Used for Clients
