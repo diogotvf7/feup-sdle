@@ -14,17 +14,19 @@ import (
 	"sdle/src/view"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/pebbe/zmq4"
 )
 
+const LOG = true
 const FANOUT = 3
+const TIMEOUT = 10 * time.Second
 
 type ServerRunnerInfo struct {
 	port    int
 	context *zmq4.Context
 
-	hr *server.HashRing
 	cl *controller.Controller
 
 	// Sockets for Gossip
@@ -36,31 +38,42 @@ type ServerRunnerInfo struct {
 	// Sockets to Send/Receive Shoppings Lists from other servers
 	rtr *zmq4.Socket
 	dlr *zmq4.Socket
+
+	hr    *server.HashRing
+	mu_hr sync.Mutex
+
+	infected bool
+	mu_i     sync.Mutex
 }
 
-func NewServerRunner(port int, context *zmq4.Context, in *zmq4.Socket, rl *zmq4.Socket,
-	hr *server.HashRing, cl *controller.Controller, rtr *zmq4.Socket,
-	dlr *zmq4.Socket) *ServerRunnerInfo {
+func NewServerRunner(port int, context *zmq4.Context, in *zmq4.Socket, rl *zmq4.Socket, hr *server.HashRing, cl *controller.Controller, rtr *zmq4.Socket, dlr *zmq4.Socket) *ServerRunnerInfo {
 	return &ServerRunnerInfo{
-		port:    port,
-		context: context,
-		in:      in,
-		rl:      rl,
-		hr:      hr,
-		cl:      cl,
-		rtr:     rtr,
-		dlr:     dlr,
+		port:     port,
+		context:  context,
+		in:       in,
+		rl:       rl,
+		hr:       hr,
+		cl:       cl,
+		rtr:      rtr,
+		dlr:      dlr,
+		infected: false,
+		mu_hr:    sync.Mutex{},
+		mu_i:     sync.Mutex{},
 	}
 }
 
 func send_gossip(sr *ServerRunnerInfo) {
 	res := make([]bool, FANOUT)
 	var wg sync.WaitGroup
-	for { // usar noção de infected
+	for sr.infected { // usar noção de infected
 		selected_servers := sr.hr.SelectRandom(FANOUT)
 		for i, s := range selected_servers {
 			wg.Add(1)
 			go func() {
+				if LOG {
+					fmt.Printf("[Gossip] ○ ➡ %d\n", s.Port)
+				}
+
 				defer wg.Done()
 				socket, _ := sr.context.NewSocket(zmq4.REQ)
 				defer socket.Close()
@@ -93,14 +106,14 @@ func send_gossip(sr *ServerRunnerInfo) {
 		}
 		wg.Wait()
 		if utils.AllTrue(res) {
-			break
+			sr.mu_i.Lock()
+			sr.infected = false
+			sr.mu_i.Unlock()
 		}
 	}
 }
 
 func listen_to_gossip(sr *ServerRunnerInfo) {
-	mu := sync.Mutex{}
-
 	for {
 		msg, err := sr.in.RecvMessage(0)
 		if err != nil {
@@ -112,9 +125,9 @@ func listen_to_gossip(sr *ServerRunnerInfo) {
 			log.Fatalf("error deserializing message: %v", err)
 		}
 
-		mu.Lock()
+		sr.mu_hr.Lock()
 		var uptodate bool = sr.hr.Merge(rhr)
-		mu.Unlock()
+		sr.mu_hr.Unlock()
 
 		if uptodate {
 			if _, err := sr.in.SendMessage([]byte("ACK")); err != nil {
@@ -127,6 +140,25 @@ func listen_to_gossip(sr *ServerRunnerInfo) {
 		}
 
 		// go send_gossip(sr) // não chamar sempre send_gossip. Usar noção de infected
+	}
+}
+
+func cron_job(sr *ServerRunnerInfo) {
+	for {
+		now := time.Now()
+		seconds := now.Second()
+
+		if sr.infected {
+			go send_gossip(sr)
+		}
+
+		if seconds%10 == 0 {
+			sr.mu_i.Lock()
+			sr.infected = true
+			sr.mu_i.Unlock()
+		}
+
+		time.Sleep(TIMEOUT)
 	}
 }
 
@@ -271,9 +303,10 @@ func main() {
 	//TODO: Should probably send to the controller the pub socket to send the information
 	sr_info := NewServerRunner(*port, context, in, rl, hr, controller, rtr, dlr)
 
-	go listen_to_gossip(sr_info)
 	go listen_to_router(sr_info)
 	go listen_to_nodes(sr_info)
+	go cron_job(sr_info)
+	go listen_to_gossip(sr_info)
 
 	select {}
 }
