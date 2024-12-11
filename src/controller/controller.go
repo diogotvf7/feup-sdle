@@ -41,6 +41,14 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 	}, nil
 }
 
+func (c *Controller) GetDbController() *database.DatabaseController {
+	return c.dbController
+}
+
+func (c *Controller) GetCart() map[string]*crdts.ShoppingList {
+	return c.cart
+}
+
 func (c *Controller) doesListExist(id string) bool {
 	if _, exists := c.cart[id]; exists {
 		return true
@@ -138,7 +146,23 @@ func (c *Controller) getListInfo(args string) {
 		c.view.DisplayError(err)
 		return
 	}
+
+	c.processCloudUpdate(c.cart[id])
+
 	c.view.DisplayMessage(fmt.Sprintf("Information for list '%s':\nProducts: %v\n", listName, products))
+}
+
+func (c *Controller) doesProductExist(product string, listName string) bool {
+	products, _ := c.dbController.ReadListProducts(listName)
+
+	for _, p := range products {
+		if p[0] == product {
+			fmt.Println(p[0])
+			return true
+		}
+	}
+
+	return false
 }
 
 func (c *Controller) addProduct(args string) {
@@ -160,6 +184,11 @@ func (c *Controller) addProduct(args string) {
 
 	productName := parsedArgs[1]
 	quantityStr := parsedArgs[2]
+
+	if c.doesProductExist(productName, listName) {
+		c.view.DisplayMessage(fmt.Sprintf("Product %s already exists in list %s", productName, listName))
+		return
+	}
 
 	quantity, err := strconv.Atoi(quantityStr)
 	if err != nil {
@@ -188,6 +217,12 @@ func (c *Controller) deleteProduct(args string) {
 	}
 
 	productName := parsedArgs[1]
+
+	if !c.doesProductExist(productName, listName) {
+		c.view.DisplayMessage(fmt.Sprintf("Product %s doesn't exist in list %s", productName, listName))
+		return
+	}
+
 	c.cart[id].Remove(productName)
 	c.dbController.UpdateListInfo(listName, c.cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' successfully deleted from list '%s'.\n", productName, listName))
@@ -212,6 +247,11 @@ func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
 	quantity, err := strconv.Atoi(quantityStr)
 	if err != nil {
 		c.view.DisplayError(err)
+		return
+	}
+
+	if !c.doesProductExist(productName, listName) {
+		c.view.DisplayMessage(fmt.Sprintf("Product %s doesn't exist in list %s", productName, listName))
 		return
 	}
 
