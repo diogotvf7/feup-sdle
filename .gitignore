@@ -1,1 +1,6 @@
 __pycache__
+src/client/launch_clients.sh
+src/router/launch_routers.sh
+src/server/main/launch_servers.sh
+src/database/locals
+src/database/server

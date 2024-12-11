@@ -39,6 +39,8 @@ type ServerRunnerInfo struct {
 	rtr *zmq4.Socket
 	dlr *zmq4.Socket
 
+	pub *zmq4.Socket
+
 	hr    *server.HashRing
 	mu_hr sync.Mutex
 
@@ -46,12 +48,13 @@ type ServerRunnerInfo struct {
 	mu_i     sync.Mutex
 }
 
-func NewServerRunner(port int, context *zmq4.Context, in *zmq4.Socket, rl *zmq4.Socket, hr *server.HashRing, cl *controller.Controller, rtr *zmq4.Socket, dlr *zmq4.Socket) *ServerRunnerInfo {
+func NewServerRunner(port int, context *zmq4.Context, in *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket, hr *server.HashRing, cl *controller.Controller, rtr *zmq4.Socket, dlr *zmq4.Socket) *ServerRunnerInfo {
 	return &ServerRunnerInfo{
 		port:     port,
 		context:  context,
 		in:       in,
 		rl:       rl,
+		pub:      pub,
 		hr:       hr,
 		cl:       cl,
 		rtr:      rtr,
@@ -169,6 +172,7 @@ func listen_to_router(sr *ServerRunnerInfo) {
 			log.Fatalf("error listening: %v", err)
 		}
 
+		//TODO: Needs to go out
 		if _, err := sr.rl.SendMessage([]byte("ACK")); err != nil {
 			log.Printf("Error sending acknowledgment: %v", err)
 		}
@@ -177,10 +181,12 @@ func listen_to_router(sr *ServerRunnerInfo) {
 
 		if isResponsible {
 
-			if err = sr.cl.UpdateServerDatabase(sl); err != nil {
+			if sl, err = sr.cl.UpdateServerDatabase(sl); err != nil {
 				log.Fatalf("error merging lists: %v", err)
 			}
-			//TODO: send to the router
+
+			send_pub_message(sr.pub, sl.Id, utils.Serialize(sl))
+
 		} else {
 			sr.rtr.SendMessage(serverResponsible.Port, msg)
 			if _, err := sr.rtr.RecvMessage(0); err != nil {
@@ -202,11 +208,11 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 			log.Fatalf("error deserializing message: %v", err)
 		}
 
-		if err = sr.cl.UpdateServerDatabase(sl); err != nil {
+		if sl, err = sr.cl.UpdateServerDatabase(sl); err != nil {
 			log.Fatalf("error merging lists: %v", err)
 		}
 
-		//TODO: send to the router
+		send_pub_message(sr.pub, sl.Id, utils.Serialize(sl))
 
 		sr.dlr.Send("ACK", 0)
 	}
@@ -222,6 +228,15 @@ func is_server_responsible(msg []byte, hr *server.HashRing, port int) (bool, *se
 	return server.Port == port, server, sl
 }
 
+func send_pub_message(pub *zmq4.Socket, topic string, sl []byte) {
+	_, err := pub.SendMessage(topic, sl)
+	if err != nil {
+		log.Println("Error sending PUB message:", err)
+	} else {
+		log.Println("Sent something on PUB socket.")
+	}
+}
+
 func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
@@ -231,6 +246,7 @@ func main() {
 	var inAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port)
 	var outAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+1)
 	var rtrAddr string = fmt.Sprintf("tcp://*:%d", *port+2)
+	var pubAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+3)
 
 	config, err := utils.LoadConfig("../../config.json")
 	if err != nil {
@@ -261,6 +277,9 @@ func main() {
 	dlr, _ := context.NewSocket(zmq4.DEALER)
 	defer dlr.Close()
 
+	pub, _ := context.NewSocket(zmq4.PUB)
+	defer pub.Close()
+
 	rm, err := router.NewRouterMngr(config.RoutersPorts, rl, 1)
 	if err != nil {
 		log.Println("Error connecting to router, working locally")
@@ -288,6 +307,10 @@ func main() {
 		fmt.Println("Error connecting:", err)
 	}
 
+	if err := pub.Bind(pubAddr); err != nil {
+		fmt.Println("Error connecting:", err)
+	}
+
 	sqlFilePath := "../../database/schema.sql"
 	db, err := database.NewDatabaseController(*port, sqlFilePath, false)
 	if err != nil {
@@ -295,13 +318,13 @@ func main() {
 	}
 
 	view, _ := view.NewCLIView()
-	controller, err := controller.NewController(db, view, rl, rm)
+	controller, err := controller.NewController(db, view, rl, nil, rm, strconv.Itoa(*port))
 	if err != nil {
 		os.Exit(1)
 	}
 
 	//TODO: Should probably send to the controller the pub socket to send the information
-	sr_info := NewServerRunner(*port, context, in, rl, hr, controller, rtr, dlr)
+	sr_info := NewServerRunner(*port, context, in, rl, pub, hr, controller, rtr, dlr)
 
 	go listen_to_router(sr_info)
 	go listen_to_nodes(sr_info)

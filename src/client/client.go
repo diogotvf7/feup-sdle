@@ -2,13 +2,15 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"log"
 	"os"
-	"sdle/src/view"
 	"sdle/src/controller"
 	"sdle/src/database"
 	"sdle/src/router"
 	"sdle/src/utils"
+	"sdle/src/view"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,13 +38,25 @@ func main() {
 		log.Fatalf("Failed to create DEALER socket: %v", err)
 	}
 	defer socket.Close()
-	socket.SetRcvtimeo(5000 * time.Millisecond) 
+	socket.SetRcvtimeo(5000 * time.Millisecond)
+
+	sub, err := context.NewSocket(zmq4.SUB)
+	if err != nil {
+		log.Fatalf("Failed to create SUB socket: %v", err)
+	}
+	defer sub.Close()
 
 	rm, err := router.NewRouterMngr(config.RoutersPorts, socket, 0)
-	if err != nil{
+	if err != nil {
 		log.Println("Error connecting to router")
 	}
 	utils.MonitorHeartbeats(rm)
+
+	rmSub, err := router.NewRouterMngr(config.RoutersPorts, sub, 3)
+	if err != nil {
+		log.Println("Error connecting to router on sub socket.")
+	}
+	utils.MonitorHeartbeats(rmSub)
 
 	sqlFilePath := "../database/schema.sql"
 	dbController, err := database.NewDatabaseController(*port, sqlFilePath, true)
@@ -55,10 +69,12 @@ func main() {
 		os.Exit(1)
 	}
 
-	controller, err := controller.NewController(dbController, view, socket, rm)
+	controller, err := controller.NewController(dbController, view, socket, sub, rm, strconv.Itoa(*port))
 	if err != nil {
 		os.Exit(1)
 	}
+
+	go listen_to_proxy(sub, controller)
 
 	//TODO: Delete List ? What should be the behavior
 	commands := map[string]string{
@@ -93,5 +109,28 @@ func main() {
 		} else {
 			controller.RunCommand(userInput)
 		}
+	}
+}
+
+func listen_to_proxy(sub *zmq4.Socket, c *controller.Controller) {
+	for {
+		msgParts, err := sub.RecvMessage(0)
+		if err != nil {
+			fmt.Printf("Error receiving message from server's PUB: %v\n", err)
+			continue
+		}
+
+		topic := msgParts[0]
+		sl, err := utils.Deserialize([]byte(msgParts[1]))
+
+		dbController := c.GetDbController()
+		cart := c.GetCart()
+
+		dbController.UpdateListInfo(sl.Name, sl)
+		cart[sl.Id] = sl
+
+		fmt.Println("Topic:", topic)
+		fmt.Println("shopping list:", sl)
+
 	}
 }

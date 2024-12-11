@@ -22,7 +22,7 @@ func NewDatabaseController(port int, sqlFilePath string, isClient bool) (*Databa
 	if isClient {
 		dbFilePath = fmt.Sprintf("../database/locals/database_%d.db", port)
 	} else {
-		dbFilePath = fmt.Sprintf("../../server/database/database_%d.db", port)
+		dbFilePath = fmt.Sprintf("../../database/server/database_%d.db", port)
 	}
 
 	controller := &DatabaseController{
