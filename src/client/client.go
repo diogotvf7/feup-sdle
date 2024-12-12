@@ -39,6 +39,7 @@ func main() {
 	}
 	defer socket.Close()
 	socket.SetRcvtimeo(5000 * time.Millisecond)
+	socket.SetSndtimeo(5000 * time.Millisecond)
 
 	sub, err := context.NewSocket(zmq4.SUB)
 	if err != nil {

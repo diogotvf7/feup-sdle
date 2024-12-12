@@ -14,7 +14,7 @@ func main() {
 	flag.Parse()
 	fmt.Println(*port)
 
-	config, err := utils.LoadConfig("../config.json")
+	config, _ := utils.LoadConfig("../config.json")
 
 	context, err := zmq4.NewContext()
 	if err != nil {
@@ -41,7 +41,6 @@ func main() {
 		if err != nil {
 			log.Fatalf("Failed to connect to server PUB socket at %s: %v", serverPubAddr, err)
 		}
-		fmt.Printf("Connected SUB socket to server PUB socket at %s\n", serverPubAddr)
 	}
 	pub.Bind(fmt.Sprintf("tcp://*:%d", *port+3))
 

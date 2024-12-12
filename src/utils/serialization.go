@@ -33,3 +33,4 @@ func Deserialize(msg []byte) (*crdts.ShoppingList, error) {
 
     return shoppingList, nil
 }
+

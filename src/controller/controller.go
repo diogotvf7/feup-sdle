@@ -132,7 +132,11 @@ func (c *Controller) getListInfo(args string) {
 	if !c.doesListExist(id) {
 		return
 	}
-
+	new_sl := c.processCloudRead(c.cart[id])
+	if (new_sl != nil) {
+		c.cart[id] = new_sl
+		c.dbController.UpdateListInfo(id, new_sl)
+	}
 	products, err := c.dbController.ReadListProducts(listName)
 	if err != nil {
 		c.view.DisplayError(err)
@@ -239,7 +243,7 @@ func createInitialCart(db *database.DatabaseController) (map[string]*crdts.Shopp
 
 func (c *Controller) processCloudUpdate(sl *crdts.ShoppingList) {
 	if c.rm.IsOnline() {
-		if err := c.send2Server(sl); err != nil {
+		if err := c.writeToServer(sl); err != nil {
 			c.view.DisplayError(err)
 			c.view.DisplayMessage("Change was still made locally")
 		} else {
@@ -250,29 +254,85 @@ func (c *Controller) processCloudUpdate(sl *crdts.ShoppingList) {
 	}
 }
 
-func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
-	if c.soc == nil {
-		return fmt.Errorf("socket is not initialized")
-	}
-	if _, err := c.soc.SendBytes(utils.Serialize(shoppingList), 0); err != nil {
-		return fmt.Errorf("failed sending the data to the socket: %w", err)
-	}
-	if _, err := c.soc.RecvMessage(0); err != nil {
-		return fmt.Errorf("timeout to receive response from the server: %w", err)
+func (c *Controller) processCloudRead(sl *crdts.ShoppingList) *crdts.ShoppingList {
+	var merged_sl *crdts.ShoppingList 
+
+	if c.rm.IsOnline() {
+		var err error
+		merged_sl, err = c.readFromServer(sl)
+		if err != nil {
+			c.view.DisplayError(err)
+			c.view.DisplayMessage("Error Reading From Server as Well. Reading locally")
+		}
+		return merged_sl 
+	} else {
+		c.view.DisplayMessage("Server not available. Reading locally")
 	}
 	return nil
 }
 
+
+func (c *Controller) writeToServer(sl *crdts.ShoppingList) error {
+	if c.soc == nil {
+		return fmt.Errorf("socket is not initialized")
+	}
+	if _, err := c.soc.SendMessage("write", utils.Serialize(sl)); err != nil {
+		return fmt.Errorf("failed sending the data to the socket: %w", err)
+	}
+	var server_feedback []string
+	var err error
+	if server_feedback, err = c.soc.RecvMessage(0); err != nil {
+		return fmt.Errorf("timeout to receive response from the server: %w", err)
+	}
+	fmt.Println(server_feedback[0])
+	return nil
+}
+
+func (c *Controller) readFromServer(sl *crdts.ShoppingList) (*crdts.ShoppingList, error) {
+	if c.soc == nil {
+		return nil, fmt.Errorf("socket is not initialized")
+	}
+	if _, err := c.soc.SendMessage("read", utils.Serialize(sl)); err != nil {
+		return nil, fmt.Errorf("failed sending the data to the socket: %w", err)
+	}
+
+	var server_feedback [][]byte
+	server_feedback, err := c.soc.RecvMessageBytes(0) // Declare err here
+	if err != nil {
+		return nil, fmt.Errorf("timeout to receive response from the server: %w", err)
+	}
+	
+
+	if string(server_feedback[0]) == "NACK" {
+		return nil, fmt.Errorf("server was unable to proceed with read operation")
+	}
+
+	fmt.Println("RECEBI FEEDBACK DO SERVER")
+	for _, test := range server_feedback {
+		fmt.Println(test)
+	}
+
+	return nil, nil
+
+	/* mergedList, err := utils.Deserialize(server_feedback)
+	if err != nil {
+		return nil, fmt.Errorf("failed to deserialize server response: %w", err)
+	}
+
+	return mergedList, nil */
+}
+
+
 func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*crdts.ShoppingList, error) {
-	fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
+	//fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
 	var updatedList *crdts.ShoppingList
 
 	if c.doesListExist(shoppingList.Id) {
 		sl := c.cart[shoppingList.Id]
-		fmt.Println("BEFORE MERGE\n", sl.String())
+		//fmt.Println("BEFORE MERGE\n", sl.String())
 
 		sl.Merge(shoppingList)
-		fmt.Println("AFTER MERGE\n", sl.String())
+		//fmt.Println("AFTER MERGE\n", sl.String())
 
 		c.dbController.UpdateListInfo(sl.Id, sl)
 		updatedList = sl
@@ -283,6 +343,14 @@ func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*cr
 	}
 
 	return updatedList, nil
+}
+
+func (c *Controller) GetCart() map[string]*crdts.ShoppingList {
+	return c.cart
+}
+
+func (c *Controller) GetDatabaseController() *database.DatabaseController {
+	return c.dbController
 }
 
 // Used for Clients

@@ -78,8 +78,9 @@ func (dc *DatabaseController) ReadCart() (map[string]*crdts.ShoppingList, error)
     cart := make(map[string]*crdts.ShoppingList)
 
     for rows.Next() {
+		var id string
         var value []byte
-        if err := rows.Scan(&value); err != nil {
+        if err := rows.Scan(&id, &value); err != nil {
             return nil, err
         }
         sl, err := utils.Deserialize(value)
@@ -182,6 +183,21 @@ func (dc *DatabaseController) UpdateListInfo(key string , shoppingList *crdts.Sh
 	}
 	return nil
 }
+
+func (dc *DatabaseController) DeleteList(key string) error {
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	_, err = db.Exec("DELETE FROM Cart WHERE key = ?", key)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 
 func (dc *DatabaseController) GetListId(key string) (string, error) {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)

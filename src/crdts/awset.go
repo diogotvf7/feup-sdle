@@ -18,7 +18,9 @@ type ShoppingList struct { // Causal AWSet
 	Id string
 	Nodes   map[string]Item
 	Cc      *CC
+	Hint    int
 }
+
 
 //TODO ADD FINISHED 
 func NewAWSet(name string, userId string) *ShoppingList {
@@ -29,6 +31,7 @@ func NewAWSet(name string, userId string) *ShoppingList {
 		Id:      id,
 		Nodes:   make(map[string]Item),
 		Cc:      NewCasualContext(userId),
+		Hint:    -1,
 	}
 }
 
@@ -38,8 +41,21 @@ func NewAwSetWithId(name string, id string, userId string) *ShoppingList {
 		Id   : id,
 		Nodes:   make(map[string]Item),
 		Cc:      NewCasualContext(userId),
+		Hint:    -1,
 	}
 }
+
+func (sl *ShoppingList) NewHintedShoppingList(port int) *ShoppingList {
+	copy := &ShoppingList{
+		Name: sl.Name,
+		Id: sl.Id,
+		Nodes: sl.Nodes,
+		Cc: sl.Cc,
+		Hint: port,
+	}
+	return copy
+}
+
 
 func (s *ShoppingList) Add(name string, quantity int) {
 	next := s.Cc.Next()
