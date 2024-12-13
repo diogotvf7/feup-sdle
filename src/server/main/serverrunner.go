@@ -19,7 +19,7 @@ import (
 )
 
 type ServerRunnerInfo struct {
-	port string
+	port int
 	ctx  *zmq4.Context
 	//Sockets to Gossip
 	in  *zmq4.Socket
@@ -42,12 +42,11 @@ type SyncResult struct {
 }
 
 const (
-	N = 4
-	W = 3
-	R = 3
+	W = 2
+	R = 2
 )
 
-func NewServerRunner(port string, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
+func NewServerRunner(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
 	hr *server.HashRing, cl *controller.Controller, repSl *zmq4.Socket) *ServerRunnerInfo {
 	return &ServerRunnerInfo{
 		port:  port,
@@ -80,7 +79,7 @@ func main() {
 	}
 	hr := server.NewHashRing(len(config.ServerPorts))
 	for _, node := range config.ServerPorts {
-		server := server.NewServer(strconv.Itoa(node), fmt.Sprintf("tcp://127.0.0.1:%d", node))
+		server := server.NewServer(node, fmt.Sprintf("tcp://127.0.0.1:%d", node))
 		hr.AddServer(server)
 	}
 
@@ -131,12 +130,12 @@ func main() {
 	}
 
 	view, _ := view.NewCLIView()
-	controller, err := controller.NewController(db, view, rl, nil, rm, strconv.Itoa(*port))
+	controller, err := controller.NewController(db, view, rl, rm, strconv.Itoa(*port), context)
 	if err != nil {
 		os.Exit(1)
 	}
 
-	sr_info := NewServerRunner(strconv.Itoa(*port), context, in, out, rl, pub, hr, controller, repSl)
+	sr_info := NewServerRunner(*port, context, in, out, rl, pub, hr, controller, repSl)
 
 	go gossip(sr_info)
 	go listen_to_router(sr_info)
@@ -167,7 +166,7 @@ func listen_to_router(sr *ServerRunnerInfo) {
 		}
 
 		operation := string(msg[0])
-		isResponsible, prefered_list, unprefered_list, client_sl := is_server_responsible(msg[1], sr.hr, sr.port)
+		 prefered_list, unprefered_list, client_sl := is_server_responsible(msg[1], sr.hr)
 		fmt.Println("THE RESPONSIBLES FOR THIS SHIT ARE:")
 		for _, s := range prefered_list {
 			fmt.Println(s.GetPort())
@@ -175,9 +174,9 @@ func listen_to_router(sr *ServerRunnerInfo) {
 		fmt.Println()
 
 		if operation == "write" {
-			write_operation(isResponsible, sr, prefered_list, unprefered_list, client_sl)
+			write_operation(sr, prefered_list, unprefered_list, client_sl)
 		} else if operation == "read" {
-			read_operation(isResponsible, sr, prefered_list, unprefered_list, client_sl)
+			read_operation(sr, prefered_list, unprefered_list, client_sl)
 		}
 
 	}
@@ -208,14 +207,11 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 			if server_cl != nil {
 				sr.repSl.SendMessage(utils.Serialize(server_cl))
 				msg, _ := sr.repSl.RecvMessageBytes(0)
-				fmt.Println("VOU PRINTAR O QUE RECEBI")
-				for _ , test := range msg {
-					fmt.Println(test)
-				}
 				new_sl, _ := utils.Deserialize(msg[1])
 				sr.cl.GetCart()[new_sl.Id] = new_sl
+
 			}else{
-				sr.repSl.SendMessage(nil)
+				sr.repSl.SendMessage([]byte("NACK"))
 			}
 
 		} else if operation == "writeBack" {
@@ -233,44 +229,48 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 	}
 }
 
-func is_server_responsible(msg []byte, hr *server.HashRing, port string) (bool, []*server.Server, []*server.Server, *crdts.ShoppingList) {
+func is_server_responsible(msg []byte, hr *server.HashRing) ([]*server.Server, []*server.Server, *crdts.ShoppingList) {
 	sl, err := utils.Deserialize(msg)
 	if err != nil {
 		log.Fatalf("error deserializing : %v", err)
 	}
 
 	prefered_list, unprefered_list := hr.GetServersLists(sl)
-	return prefered_list[0].GetPort() == port, prefered_list, unprefered_list, sl
+	return prefered_list, unprefered_list, sl
 }
 
-func write_operation(isResponsible bool, sr *ServerRunnerInfo, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
+func write_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
 	c := make(chan SyncResult)
 	write_quorum := 0
 	var failed_ports []int
 
-	if isResponsible {
-		//fmt.Println("I AM RESPONSIBLE")
-		if _, err := sr.cl.UpdateServerDatabase(client_sl); err != nil {
-			sr.rl.SendMessage([]byte("NACK"))
-			return
-		}
-		write_quorum++
+	number_responses := len(preference_list)
 
-		filtered_servers := getFilteredList(preference_list, sr.port)
-		for _, server := range filtered_servers {
+	for _, server := range preference_list {
+		if server.GetPort() != sr.port {
 			go SyncWriteToReplicas(utils.Serialize(client_sl), server, sr.ctx, c)
-			result := <-c
-			if result.Success {
-				write_quorum++
-			} else {
-				failed_ports = append(failed_ports, result.Port)
+		} else {
+			number_responses--
+			if _, err := sr.cl.UpdateServerDatabase(client_sl); err != nil {
+				continue
 			}
+			write_quorum++
 		}
+	}
 
-		//Preference List was not enough need to see outside of it
-		if !checkQuorum(write_quorum, W, sr) {
-			//fmt.Println("QUORUM NOT REACHED")
-			for _, server := range unprefered_list {
+	for range number_responses {
+		result := <-c
+		if !result.Success {
+			failed_ports = append(failed_ports, result.Port)
+		} else {
+			write_quorum++
+		}
+	}
+
+	if !checkQuorum(write_quorum, W) {
+		fmt.Println("Quorum not reached")
+		for _, server := range unprefered_list {
+			if server.GetPort() != sr.port {
 				hint := failed_ports[0]
 				new_hinted_sl := client_sl.NewHintedShoppingList(hint)
 				go SyncWriteToReplicas(utils.Serialize(new_hinted_sl), server, sr.ctx, c)
@@ -279,144 +279,80 @@ func write_operation(isResponsible bool, sr *ServerRunnerInfo, preference_list [
 				if result.Success {
 					write_quorum++
 					failed_ports = failed_ports[1:]
-				}
-				if checkQuorum(write_quorum, W, sr) {
-					return
-				}
-			}
-		} else {
-			return
-		}
-	} else {
-		//fmt.Println("I AM NOT RESPONSIBLE")
-		for _, server := range preference_list {
-			//Not the responsable but part of the preference list
-			if server.GetPort() != sr.port {
-				go SyncWriteToReplicas(utils.Serialize(client_sl), server, sr.ctx, c)
-				result := <-c
-				if result.Success {
-					write_quorum++
-				} else {
-					failed_ports = append(failed_ports, result.Port)
-				}
+				} 
 			} else {
-				if _, err := sr.cl.UpdateServerDatabase(client_sl); err != nil {
-					continue
-				} else {
+				hint := failed_ports[0]
+				new_hinted_sl := client_sl.NewHintedShoppingList(hint)
+
+				if _, err := sr.cl.UpdateServerDatabase(new_hinted_sl); err == nil {
 					write_quorum++
-				}
+					failed_ports = failed_ports[1:]
+				}				
 			}
+			if checkQuorum(write_quorum, W) { sr.rl.SendMessage([]byte("ACK")) ; return }
 		}
-		if !checkQuorum(write_quorum, W, sr) {
-			//fmt.Println("QUORUM NOT REACHED")
-			for _, server := range unprefered_list {
-				if server.GetPort() != sr.port {
-					hint := failed_ports[0]
-					new_hinted_sl := client_sl.NewHintedShoppingList(hint)
-					go SyncWriteToReplicas(utils.Serialize(new_hinted_sl), server, sr.ctx, c)
-
-					result := <-c
-					if result.Success {
-						write_quorum++
-						failed_ports = failed_ports[1:]
-					}
-				} else {
-					hint := failed_ports[0]
-					new_hinted_sl := client_sl.NewHintedShoppingList(hint)
-
-					if _, err := sr.cl.UpdateServerDatabase(new_hinted_sl); err == nil {
-						write_quorum++
-						failed_ports = failed_ports[1:]
-					}
-				}
-
-				if checkQuorum(write_quorum, W, sr) {
-					return
-				}
-			}
-		} else {
-			return
-		}
+		sr.rl.SendMessage([]byte("NACK"))
+		return
 	}
-
-	fmt.Println("Quorum was unreachable sending nack to the client")
-	if _, err := sr.rl.SendMessage([]byte("NACK")); err != nil {
-		log.Printf("Error sending acknowledgment: %v", err)
-	}
+	sr.rl.SendMessage([]byte("ACK"))
 }
 
-func read_operation(isResponsible bool, sr *ServerRunnerInfo, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
-	fmt.Println("ENTERED READ OPERATION")
-
+func read_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
 	c := make(chan *crdts.ShoppingList)
 	var sls []*crdts.ShoppingList
 
-	if isResponsible {
-		fmt.Println("I AM RESPONSIBLE")
-		server_cl := sr.cl.GetCart()[client_sl.Id]
-		if (server_cl != nil) { sls = append(sls, server_cl) }
-
-		filtered_servers := getFilteredList(preference_list, sr.port)
-		for _, server := range filtered_servers {
-			fmt.Println("mandei para o server : ", server.GetPort())
+	number_responses := len(preference_list)
+	for _, server := range preference_list {
+		if server.GetPort() != sr.port {
 			go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
-
-			result := <-c
-			if result != nil {sls = append(sls, result)}
-		}
-		
-		if !checkQuorum(len(sls), R, sr) {
-			fmt.Println("Quorum Not Reached")
-			for _ , server := range unprefered_list {
-				go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
-
-				result := <-c
-				if result != nil {sls = append(sls, result)}
+		} else {
+			number_responses--
+			own_sl := sr.cl.GetCart()[client_sl.Id]
+			if own_sl != nil {
+				sls = append(sls, own_sl)
 			}
 		}
-	} else {
-		for _, server := range preference_list {	
-			if (server.GetPort() != sr.port){
-				fmt.Println("mandei para o server : ", server.GetPort())
-				go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
+	}
 
-				result := <-c
-				if result != nil {sls = append(sls, result)}
-			}else{
-				if sr.cl.GetCart()[client_sl.Id] != nil {sls = append(sls, sr.cl.GetCart()[client_sl.Id])}
-			}
+	for range number_responses {
+		result := <-c
+		if result != nil {
+			sls = append(sls, result)
 		}
+	}
 
-
-
-		if !checkQuorum(len(sls), R, sr){
-			fmt.Println("Quorum Not Reached")
-			for _, server := range unprefered_list {
-				if server.GetPort() != sr.port{
-					go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
-					if <- c != nil { sls = append(sls, <-c) }
-				}else{
-					if sr.cl.GetCart()[client_sl.Id] != nil {sls = append(sls, sr.cl.GetCart()[client_sl.Id])}
+	if !checkQuorum(len(sls), R) {
+		for _, server := range unprefered_list {
+			if server.GetPort() != sr.port {
+				go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
+				result := <-c
+				if result != nil {
+					sls = append(sls, result)
 				}
-
-				if checkQuorum(len(sls), R, sr) {
-					return
+			} else {
+				if sr.cl.GetCart()[client_sl.Id] != nil {
+					sls = append(sls, sr.cl.GetCart()[client_sl.Id])
 				}
+			}
+			if checkQuorum(len(sls), R) {
+				break
 			}
 		}
 	}
 
 	if len(sls) >= R {
-		sl := sls[0]
-		for _, other_sl := range sls { sl.Merge(other_sl) }
 
-		for _, prefered := range preference_list {
-			go SyncMergedRead(sl, prefered, sr.ctx)
+		for _, other_sl := range sls {
+			client_sl.Merge(other_sl)
 		}
-		if _, err := sr.rl.SendMessage(utils.Serialize(sl)); err != nil {
+		for _, preferred := range preference_list {
+			go SyncMergedRead(client_sl, preferred, sr.ctx)
+		}
+		if _, err := sr.rl.SendMessage(utils.Serialize(client_sl)); err != nil {
 			log.Printf("Error sending message back to the client: %v", err)
 		}
-	} else{
+	} else {
+		fmt.Printf("Read operation was unable to be achieve as read_quorum fell short with a value of %d\n", len(sls))
 		if _, err := sr.rl.SendMessage([]byte("NACK")); err != nil {
 			log.Printf("Error sending acknowledgment: %v", err)
 		}
@@ -427,7 +363,7 @@ func SyncWriteToReplicas(msg []byte, server *server.Server, ctx *zmq4.Context, c
 	req_temp, _ := ctx.NewSocket(zmq4.REQ)
 	req_temp.SetRcvtimeo(2000 * time.Millisecond)
 
-	port, _ := strconv.Atoi(server.GetPort())
+	port := server.GetPort()
 	req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", port+2))
 
 	if _, err := req_temp.SendMessage("write", msg); err != nil {
@@ -456,7 +392,7 @@ func SyncReadToReplicas(id string, server *server.Server, c chan *crdts.Shopping
 	req_temp.SetRcvtimeo(2000 * time.Millisecond)
 	req_temp.SetSndtimeo(2000 * time.Millisecond)
 
-	port, _ := strconv.Atoi(server.GetPort())
+	port := server.GetPort()
 	req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", port+2))
 
 	if _, err := req_temp.SendMessage("read", []byte(id)); err != nil {
@@ -466,7 +402,7 @@ func SyncReadToReplicas(id string, server *server.Server, c chan *crdts.Shopping
 	if err != nil {
 		c <- nil
 	} else {
-		if response == nil {
+		if string(response[0]) == "NACK" {
 			c <- nil
 		}else {
 			response_cl, err := utils.Deserialize(response[0])
@@ -486,7 +422,7 @@ func SyncMergedRead(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.Con
 	req_temp.SetRcvtimeo(2000 * time.Millisecond)
 	req_temp.SetSndtimeo(2000 * time.Millisecond)
 
-	port, _ := strconv.Atoi(server.GetPort())
+	port := server.GetPort()
 	req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", port+2))
 
 	if _, err := req_temp.SendMessage("write", utils.Serialize(sl)); err != nil {
@@ -497,30 +433,10 @@ func SyncMergedRead(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.Con
 	req_temp.Close()
 }
 
-func getFilteredList(servers []*server.Server, port string) []*server.Server {
-	var new_servers []*server.Server
-
-	for _, server := range servers {
-		if server.GetPort() != port {
-			new_servers = append(new_servers, server)
-		}
-	}
-
-	return new_servers
+func checkQuorum(actual int, goal int) bool {
+	return actual >= goal
 }
 
-func checkQuorum(actual int, goal int, sr *ServerRunnerInfo) bool {
-	if actual >= goal {
-		fmt.Println("Sending ACK back to the client")
-		if _, err := sr.rl.SendMessage([]byte("ACK")); err != nil {
-			log.Printf("Error sending acknowledgment: %v", err)
-		}
-		return true
-	}
-	return false
-}
-
-//Should Check for the offset relative to the protagonist in the hashring
 func checkForHintedShoppingLists(sr *ServerRunnerInfo, ctx *zmq4.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -528,8 +444,7 @@ func checkForHintedShoppingLists(sr *ServerRunnerInfo, ctx *zmq4.Context) {
 	for range ticker.C {
 		for _, sl := range sr.cl.GetCart() {
 			if sl.Hint != -1 {
-				fmt.Printf("A HINT É %d\n", sl.Hint)
-
+				fmt.Println("Send hint to port ", sl.Hint)
 				req_temp, err := ctx.NewSocket(zmq4.REQ)
 				if err != nil {
 					fmt.Println("Error creating socket:", err)
@@ -541,27 +456,22 @@ func checkForHintedShoppingLists(sr *ServerRunnerInfo, ctx *zmq4.Context) {
 
 				err = req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", sl.Hint+2))
 				if err != nil {
-					fmt.Println("O CONNECT FALHOU")
 					req_temp.Close()
 					continue
 				}
 
 				if _, err := req_temp.SendMessage("writeBack", utils.Serialize(sl)); err != nil {
-					fmt.Println("O SEND MESSAGE FALHOU")
 					req_temp.Close()
 					continue
 				}
 
 				response, err := req_temp.RecvMessage(0)
 				if err != nil {
-					fmt.Println("DEMOREI MUITO A RECEBER UMA MENSAGE")
 					req_temp.Close()
 					continue
 				}
 
-				fmt.Println("CALMA IRMAO RECEBI ALGUMA COISA")
 				if response[0] == "ACK" {
-					fmt.Println("Recebi a resposta de volta do writeback")
 					sr.cl.GetDatabaseController().DeleteList(sl.Id)
 					delete(sr.cl.GetCart(), sl.Id)
 				}

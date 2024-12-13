@@ -177,6 +177,9 @@ func (dc *DatabaseController) UpdateListInfo(key string , shoppingList *crdts.Sh
 	}
 	defer db.Close()
 
+	fmt.Println()
+	fmt.Println(shoppingList.String())
+
 	value := utils.Serialize(shoppingList)
 	if _, err = db.Exec("INSERT or REPLACE INTO Cart (key, value) VALUES (?, ?)", key, value) ; err != nil {
 		return err

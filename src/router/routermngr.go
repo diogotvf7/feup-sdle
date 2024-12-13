@@ -43,6 +43,14 @@ func (rm *RouterMngr) SetConnectionStatus(status bool) {
 	rm.connected = status
 }
 
+func (rm *RouterMngr) SetNewSocket(soc *zmq4.Socket) error{
+	rm.socket = soc
+	if err := rm.socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter + rm.portOffset)); err != nil {
+		return fmt.Errorf("error conencting new socket to the router")
+	}
+	return nil
+}
+
 func (rm *RouterMngr) nextRouter(currentPort int) int {
     var currentIndex int
     for i, port := range rm.routers {

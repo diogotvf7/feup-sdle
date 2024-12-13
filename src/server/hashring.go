@@ -9,8 +9,6 @@ import (
 
 const (
 	N = 3
-	W = 2
-	R = 2
 )
 
 // Hash Ring Operations - https://highscalability.com/consistent-hashing-algorithm/
