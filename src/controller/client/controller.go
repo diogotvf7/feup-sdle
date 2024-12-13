@@ -354,8 +354,8 @@ func (c *Controller) readFromServer(sl *crdts.ShoppingList) (*crdts.ShoppingList
 		return nil, fmt.Errorf("failed to deserialize server response: %w", err)
 	}
 
-	fmt.Println("MY CLIENT IS RECEIVING THIS:")
-	fmt.Println(mergedList.String())
+	/* fmt.Println("MY CLIENT IS RECEIVING THIS:")
+	fmt.Println(mergedList.String()) */
 	return mergedList, nil
 }
 
