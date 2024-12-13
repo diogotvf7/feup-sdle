@@ -76,7 +76,7 @@ func (c *Controller) addList(args string) {
 		}
 	}
 
-	sl := crdts.NewAWSet(listName, c.userId)
+	sl := crdts.NewShoppingList(listName, c.userId)
 	c.cart[sl.Id] = sl
 
 	c.dbController.AddList(listName, sl)
@@ -109,7 +109,7 @@ func (c *Controller) joinList(args string) {
 		}
 	}
 
-	sl := crdts.NewAwSetWithId(listName, id, c.userId)
+	sl := crdts.ImportShoppingList(listName, id, c.userId)
 	c.cart[sl.Id] = sl
 
 	c.dbController.AddList(listName, sl)

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
 	"log"
 	"math/rand"
 	"sdle/src/utils"
@@ -92,11 +93,32 @@ func (hr *HashRing) GetServer(key string) *Server {
 }
 
 func (hr *HashRing) Merge(other *HashRing) bool {
-	areEqual := slices.Equal(hr.SortedHashes, other.SortedHashes)
-	for _, server := range other.Servers {
-		hr.AddServer(server)
+	e := true
+	for _, server := range hr.Servers {
+		copy := other.Servers[server.URL]
+		if copy == nil {
+			fmt.Sprintln("[1] Não tinha a cópia")
+			e = false
+			hr.AddServer(server)
+		} else if server.Status != copy.Status && server.LastUpdate.Before(copy.LastUpdate) {
+			fmt.Sprintln("[2] Não tinha a cópia")
+			e = false
+			hr.GetServer(server.URL).SetStatus(copy.Status)
+		}
 	}
-	return areEqual
+	for _, server := range other.Servers {
+		copy := hr.Servers[server.URL]
+		if copy == nil {
+			fmt.Sprintln("[2] Não tinha a cópia")
+			e = false
+			hr.AddServer(server)
+		} else if server.Status != copy.Status && server.LastUpdate.Before(copy.LastUpdate) {
+			e = false
+			hr.GetServer(server.URL).SetStatus(copy.Status)
+		}
+	}
+
+	return e
 }
 
 func (hr *HashRing) SelectRandom(fanout int) []*Server {

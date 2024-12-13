@@ -20,7 +20,7 @@ import (
 	"github.com/pebbe/zmq4"
 )
 
-const FANOUT = 2
+const FANOUT = 3
 
 type ServerRunnerInfo struct {
 	port    int
@@ -92,12 +92,19 @@ func send_gossip(sr *ServerRunnerInfo) {
 
 				msg, err := socket.RecvMessage(0)
 				if err != nil {
-					LOG("ERROR", fmt.Sprintf("%v", err))
-					sr.hr.GetServer(s.URL).SetStatus(false)
-					sr.mu_hr.Lock()
-					res[i] = false
-					sr.mu_hr.Unlock()
-					return
+					if !s.Status {
+						sr.mu_hr.Lock()
+						res[i] = true
+						sr.mu_hr.Unlock()
+						return
+					} else {
+						LOG("ERROR", fmt.Sprintf("%v", err))
+						sr.hr.GetServer(s.URL).SetStatus(false)
+						sr.mu_hr.Lock()
+						res[i] = false
+						sr.mu_hr.Unlock()
+						return
+					}
 				} else if string(msg[0]) == "ACK" {
 					sr.hr.GetServer(s.URL).SetStatus(true)
 					res[i] = true
@@ -161,6 +168,7 @@ func listen_to_gossip(sr *ServerRunnerInfo) {
 			sr.mu_i.Lock()
 			sr.infected = true
 			sr.mu_i.Unlock()
+			go send_gossip(sr)
 		}
 	}
 }

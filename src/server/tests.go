@@ -73,8 +73,8 @@ func printSeparator() {
 }
 
 func testCrdts() {
-	awset1 := crdts.NewAWSet("Server 1", "awset1")
-	awset2 := crdts.NewAWSet("Server 2", "awset2")
+	awset1 := crdts.NewShoppingList("Server 1", "awset1")
+	awset2 := crdts.NewShoppingList("Server 2", "awset2")
 
 	awset1.Add("Beyblade Pegasus", 3)
 	awset1.Add("Beyblade Aquarius", 1)
