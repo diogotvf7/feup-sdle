@@ -25,18 +25,20 @@ import (
  * on the ring making it easier to add and remove servers from the ring
  */
 type HashRing struct {
+	Owner         int
 	Servers       map[string]*Server
-	sortedHashes  []uint64
-	serversByHash map[uint64]string
-	replicas      int
+	SortedHashes  []uint64
+	ServersByHash map[uint64]string
+	Replicas      int
 }
 
-func NewHashRing(replicas int, fanout int) *HashRing {
+func NewHashRing(owner int, replicas int, fanout int) *HashRing {
 	return &HashRing{
+		Owner:         owner,
 		Servers:       make(map[string]*Server),
-		sortedHashes:  []uint64{},
-		serversByHash: make(map[uint64]string),
-		replicas:      replicas,
+		SortedHashes:  []uint64{},
+		ServersByHash: make(map[uint64]string),
+		Replicas:      replicas,
 	}
 }
 
@@ -50,9 +52,9 @@ func (hr *HashRing) AddServer(server *Server) {
 
 	hash := utils.Hash(server.URL)
 
-	hr.serversByHash[hash] = server.URL
+	hr.ServersByHash[hash] = server.URL
 	hr.Servers[server.URL] = server
-	hr.sortedHashes = add_by_hash(hr.sortedHashes, hash)
+	hr.SortedHashes = add_by_hash(hr.SortedHashes, hash)
 }
 
 /**
@@ -61,9 +63,9 @@ func (hr *HashRing) AddServer(server *Server) {
 func (hr *HashRing) RemoveServer(server *Server) {
 	hash := utils.Hash(server.URL)
 
-	delete(hr.serversByHash, hash)
+	delete(hr.ServersByHash, hash)
 	delete(hr.Servers, server.URL)
-	hr.sortedHashes = remove_by_hash(hr.sortedHashes, hash)
+	hr.SortedHashes = remove_by_hash(hr.SortedHashes, hash)
 }
 
 /**
@@ -76,59 +78,37 @@ func (hr *HashRing) GetServer(key string) *Server {
 	}
 
 	hash := utils.Hash(key)
-	idx := sort.Search(len(hr.sortedHashes), func(i int) bool {
-		return hr.sortedHashes[i] >= hash
+	idx := sort.Search(len(hr.SortedHashes), func(i int) bool {
+		return hr.SortedHashes[i] >= hash
 	})
 
-	if idx == len(hr.sortedHashes) {
+	if idx == len(hr.SortedHashes) {
 		idx = 0
 	}
 
-	serverHash := hr.sortedHashes[idx]
-	serverID := hr.serversByHash[serverHash]
+	serverHash := hr.SortedHashes[idx]
+	serverID := hr.ServersByHash[serverHash]
 	return hr.Servers[serverID]
 }
 
 func (hr *HashRing) Merge(other *HashRing) bool {
-	if slices.Equal(hr.sortedHashes, other.sortedHashes) {
-		return true
-	}
+	areEqual := slices.Equal(hr.SortedHashes, other.SortedHashes)
 	for _, server := range other.Servers {
 		hr.AddServer(server)
 	}
-	return false
+	return areEqual
 }
 
 func (hr *HashRing) SelectRandom(fanout int) []*Server {
 	selected := []*Server{}
 	rand.New(rand.NewSource(time.Now().Unix()))
 	for i := 0; i < fanout; i++ {
-		random := rand.Intn(len(hr.sortedHashes))
-		hash := hr.sortedHashes[random]
-		name := hr.serversByHash[hash]
+		random := rand.Intn(len(hr.SortedHashes))
+		hash := hr.SortedHashes[random]
+		name := hr.ServersByHash[hash]
 		selected = append(selected, hr.Servers[name])
 	}
 	return selected
-}
-
-/**
- * findClosest - returns the index of the closest element to the given item. Follows a similar approach to binary search
- */
-func findClosest(array []uint64, item uint64) int {
-	var low, high, result int = 0, len(array) - 1, -1
-
-	for low <= high {
-		var mid int = low + (high-low)/2
-
-		if array[mid] < item {
-			result = mid
-			low = mid + 1
-		} else {
-			high = mid - 1
-		}
-
-	}
-	return result
 }
 
 func (hr *HashRing) Serialize() []byte {
@@ -153,6 +133,35 @@ func DeserializeHashRing(data string) (*HashRing, error) {
 	return &hr, nil
 }
 
+func (hr *HashRing) AllUp() bool {
+	for _, server := range hr.Servers {
+		if !server.Status {
+			return false
+		}
+	}
+	return true
+}
+
+/**
+ * findClosest - returns the index of the closest element to the given item. Follows a similar approach to binary search
+ */
+func findClosest(array []uint64, item uint64) int {
+	var low, high, result int = 0, len(array) - 1, -1
+
+	for low <= high {
+		var mid int = low + (high-low)/2
+
+		if array[mid] < item {
+			result = mid
+			low = mid + 1
+		} else {
+			high = mid - 1
+		}
+
+	}
+	return result
+}
+
 func add_by_hash(array []uint64, hash uint64) []uint64 {
 	idx := findClosest(array, hash) + 1
 	return slices.Insert(array, idx, hash)
@@ -170,5 +179,17 @@ func remove_by_hash(array []uint64, hash uint64) []uint64 {
 }
 
 func (hr *HashRing) GetServersHashes() map[uint64]string {
-	return hr.serversByHash
+	return hr.ServersByHash
+}
+
+func (hr *HashRing) ToString() string {
+	str := ""
+	for _, sv := range hr.Servers {
+		if sv.Status {
+			str += " [" + sv.URL + " \033[92m✓\033[39m] "
+		} else {
+			str += " [" + sv.URL + " \033[91m✗\033[39m] "
+		}
+	}
+	return str
 }

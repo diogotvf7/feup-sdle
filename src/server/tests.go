@@ -9,7 +9,7 @@ import (
 func TestHashRing() {
 	t := NewTest("HashRing")
 
-	hr := NewHashRing(3, 1)
+	hr := NewHashRing(3000, 3, 1)
 
 	s1 := NewServer(1, "url/1")
 	s2 := NewServer(2, "url/2")
@@ -23,9 +23,9 @@ func TestHashRing() {
 	hr.AddServer(s4)
 	hr.AddServer(s5)
 
-	t.check(len(hr.sortedHashes) == 5)
+	t.check(len(hr.SortedHashes) == 5)
 
-	fmt.Println(hr.sortedHashes)
+	fmt.Println(hr.SortedHashes)
 }
 
 func TestConfig() {

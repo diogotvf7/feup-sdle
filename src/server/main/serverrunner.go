@@ -11,6 +11,7 @@ import (
 	"sdle/src/router"
 	"sdle/src/server"
 	"sdle/src/utils"
+	. "sdle/src/utils"
 	"sdle/src/view"
 	"strconv"
 	"sync"
@@ -19,9 +20,7 @@ import (
 	"github.com/pebbe/zmq4"
 )
 
-const LOG = true
-const FANOUT = 3
-const TIMEOUT = 10 * time.Second
+const FANOUT = 2
 
 type ServerRunnerInfo struct {
 	port    int
@@ -59,31 +58,32 @@ func NewServerRunner(port int, context *zmq4.Context, in *zmq4.Socket, rl *zmq4.
 		cl:       cl,
 		rtr:      rtr,
 		dlr:      dlr,
-		infected: false,
+		infected: true,
 		mu_hr:    sync.Mutex{},
 		mu_i:     sync.Mutex{},
 	}
 }
 
 func send_gossip(sr *ServerRunnerInfo) {
+	LOG("send_gossip", sr.hr.ToString())
 	res := make([]bool, FANOUT)
 	var wg sync.WaitGroup
-	for sr.infected { // usar noção de infected
+	for sr.infected {
 		selected_servers := sr.hr.SelectRandom(FANOUT)
+		LOG(fmt.Sprintf("Snd gossip : %d ➡️", sr.port), fmt.Sprintf("%v", selected_servers))
+
 		for i, s := range selected_servers {
 			wg.Add(1)
 			go func() {
-				if LOG {
-					fmt.Printf("[Gossip] ○ ➡ %d\n", s.Port)
-				}
-
 				defer wg.Done()
+
 				socket, _ := sr.context.NewSocket(zmq4.REQ)
 				defer socket.Close()
+				socket.SetRcvtimeo(2000 * time.Millisecond)
 
-				URL := fmt.Sprintf("tcp://127.0.0.1:%d", s.Port+utils.GOSSIP_IN_OFFSET)
-				if err := socket.Bind(URL); err != nil {
-					fmt.Println("Error connecting:", err)
+				URL := fmt.Sprintf("tcp://127.0.0.1:%d", s.Port+GOSSIP_IN_OFFSET)
+				if err := socket.Connect(URL); err != nil {
+					fmt.Printf("Error connecting to %d: %v\n", s.Port+GOSSIP_IN_OFFSET, err)
 				}
 
 				if _, err := socket.SendMessage(sr.hr.Serialize()); err != nil {
@@ -92,10 +92,14 @@ func send_gossip(sr *ServerRunnerInfo) {
 
 				msg, err := socket.RecvMessage(0)
 				if err != nil {
-					log.Fatalf("error receiving message: %v", err)
-				}
-
-				if string(msg[0]) == "ACK" {
+					LOG("ERROR", fmt.Sprintf("%v", err))
+					sr.hr.GetServer(s.URL).SetStatus(false)
+					sr.mu_hr.Lock()
+					res[i] = false
+					sr.mu_hr.Unlock()
+					return
+				} else if string(msg[0]) == "ACK" {
+					sr.hr.GetServer(s.URL).SetStatus(true)
 					res[i] = true
 				} else {
 					rhr, err := server.DeserializeHashRing(msg[0])
@@ -108,15 +112,26 @@ func send_gossip(sr *ServerRunnerInfo) {
 			}()
 		}
 		wg.Wait()
+
+		LOG(fmt.Sprintf("Snd gossip : %d ⬅️", sr.port), fmt.Sprintf("%v", res))
+
 		if utils.AllTrue(res) {
 			sr.mu_i.Lock()
 			sr.infected = false
 			sr.mu_i.Unlock()
 		}
+
+		// allUp := sr.hr.AllUp()
+		// if allUp {
+		// 	sr.mu_i.Lock()
+		// 	sr.infected = false
+		// 	sr.mu_i.Unlock()
+		// }
 	}
 }
 
 func listen_to_gossip(sr *ServerRunnerInfo) {
+	LOG("listen_to_gossip")
 	for {
 		msg, err := sr.in.RecvMessage(0)
 		if err != nil {
@@ -132,6 +147,8 @@ func listen_to_gossip(sr *ServerRunnerInfo) {
 		var uptodate bool = sr.hr.Merge(rhr)
 		sr.mu_hr.Unlock()
 
+		LOG(fmt.Sprintf("Rcv gossip : %d ⬅️ %d", sr.port, rhr.Owner), rhr.ToString())
+
 		if uptodate {
 			if _, err := sr.in.SendMessage([]byte("ACK")); err != nil {
 				log.Printf("Error sending ACK: %v", err)
@@ -140,28 +157,29 @@ func listen_to_gossip(sr *ServerRunnerInfo) {
 			if _, err := sr.in.SendMessage(sr.hr.Serialize()); err != nil {
 				log.Fatalf("error sending message: %v", err)
 			}
-		}
 
-		// go send_gossip(sr) // não chamar sempre send_gossip. Usar noção de infected
-	}
-}
-
-func cron_job(sr *ServerRunnerInfo) {
-	for {
-		now := time.Now()
-		seconds := now.Second()
-
-		if sr.infected {
-			go send_gossip(sr)
-		}
-
-		if seconds%10 == 0 {
 			sr.mu_i.Lock()
 			sr.infected = true
 			sr.mu_i.Unlock()
 		}
+	}
+}
 
-		time.Sleep(TIMEOUT)
+func cron_job(sr *ServerRunnerInfo) {
+	LOG("cron_job")
+	for {
+		now := time.Now()
+		seconds := now.Second()
+
+		if seconds%10 == 0 {
+			fmt.Print("\n\n")
+			sr.mu_i.Lock()
+			sr.infected = true
+			sr.mu_i.Unlock()
+			go send_gossip(sr)
+		}
+
+		time.Sleep(1 * time.Second)
 	}
 }
 
@@ -185,7 +203,7 @@ func listen_to_router(sr *ServerRunnerInfo) {
 				log.Fatalf("error merging lists: %v", err)
 			}
 
-			send_pub_message(sr.pub, sl.Id, utils.Serialize(sl))
+			send_pub_message(sr.pub, sl.Id, Serialize(sl))
 
 		} else {
 			sr.rtr.SendMessage(serverResponsible.Port, msg)
@@ -203,7 +221,7 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 			log.Fatalf("error receiving message: %v", err)
 		}
 
-		sl, err := utils.Deserialize(msg[0])
+		sl, err := Deserialize(msg[0])
 		if err != nil {
 			log.Fatalf("error deserializing message: %v", err)
 		}
@@ -212,14 +230,14 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 			log.Fatalf("error merging lists: %v", err)
 		}
 
-		send_pub_message(sr.pub, sl.Id, utils.Serialize(sl))
+		send_pub_message(sr.pub, sl.Id, Serialize(sl))
 
 		sr.dlr.Send("ACK", 0)
 	}
 }
 
 func is_server_responsible(msg []byte, hr *server.HashRing, port int) (bool, *server.Server, *crdts.ShoppingList) {
-	sl, err := utils.Deserialize(msg)
+	sl, err := Deserialize(msg)
 	if err != nil {
 		log.Fatalf("error deserializing : %v", err)
 	}
@@ -242,18 +260,21 @@ func main() {
 	flag.Parse()
 	fmt.Println(*port)
 
-	//Ports for inner communication between the servers
-	var inAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port)
-	var outAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+1)
-	var rtrAddr string = fmt.Sprintf("tcp://*:%d", *port+2)
-	var pubAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+3)
+	sv := server.NewServer(*port, fmt.Sprintf("tcp://127.0.0.1:%d", *port))
 
-	config, err := utils.LoadConfig("../../config.json")
+	//Ports for inner communication between the servers
+	var inAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+GOSSIP_IN_OFFSET)
+	var outAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+GOSSIP_OUT_OFFSET)
+	var rtrAddr string = fmt.Sprintf("tcp://*:%d", *port+SL_OUT_OFFSET)
+	var pubAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+ROUTER_OUT_OFFSET)
+
+	config, err := LoadConfig("../../config.json")
 	if err != nil {
 		log.Fatalf("Failed to read the config: %v", err)
 		os.Exit(1)
 	}
-	hr := server.NewHashRing(len(config.ServerPorts), 4)
+	hr := server.NewHashRing(*port, len(config.ServerPorts), 4)
+	hr.AddServer(sv)
 	for _, node := range config.ServerPorts {
 		server := server.NewServer(node, fmt.Sprintf("tcp://127.0.0.1:%d", node))
 		hr.AddServer(server)
@@ -284,7 +305,7 @@ func main() {
 	if err != nil {
 		log.Println("Error connecting to router, working locally")
 	}
-	utils.MonitorHeartbeats(rm)
+	MonitorHeartbeats(rm)
 
 	if err := out.Connect(outAddr); err != nil {
 		fmt.Println("Error connecting:", err)
@@ -330,6 +351,7 @@ func main() {
 	go listen_to_nodes(sr_info)
 	go cron_job(sr_info)
 	go listen_to_gossip(sr_info)
+	go send_gossip(sr_info)
 
 	select {}
 }
