@@ -62,8 +62,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	go listen_to_proxy(sub, controller)
-
 	//TODO: Delete List ? What should be the behavior
 	commands := map[string]string{
 		"create_list":             "create_list <name>",

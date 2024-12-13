@@ -150,8 +150,6 @@ func (c *Controller) getListInfo(args string) {
 		return
 	}
 
-	c.processCloudUpdate(c.cart[id])
-
 	c.view.DisplayMessage(fmt.Sprintf("Information for list '%s':\nProducts: %v\n", listName, products))
 }
 
@@ -160,7 +158,6 @@ func (c *Controller) doesProductExist(product string, listName string) bool {
 
 	for _, p := range products {
 		if p[0] == product {
-			fmt.Println(p[0])
 			return true
 		}
 	}
@@ -393,10 +390,6 @@ func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*cr
 	}
 
 	return updatedList, nil
-}
-
-func (c *Controller) GetCart() map[string]*crdts.ShoppingList {
-	return c.cart
 }
 
 func (c *Controller) GetDatabaseController() *database.DatabaseController {
