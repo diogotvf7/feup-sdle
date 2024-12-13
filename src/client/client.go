@@ -75,6 +75,8 @@ func main() {
 		"quit":                    "Exit the CLI",
 	}
 
+	go keep_data_updated(controller)
+
 	view.DisplayMessage("Welcome to ListManagerCLI. Type 'help' for available commands.")
 	for {
 		userInput, err := utils.GetUserInput("ListMngr")
@@ -94,6 +96,28 @@ func main() {
 			break
 		} else {
 			controller.RunCommand(userInput)
+		}
+	}
+}
+
+func keep_data_updated(c *controller.Controller) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			cart := c.GetCart()
+			dbController := c.GetDatabaseController()
+			if len(cart) > 0 {
+				for id, sl := range cart {
+					new_sl := c.ProcessCloudRead(sl)
+					if new_sl != nil {
+						cart[id] = new_sl
+						dbController.UpdateListInfo(sl.Name, new_sl)
+					}
+				}
+			}
 		}
 	}
 }

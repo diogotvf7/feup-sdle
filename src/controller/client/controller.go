@@ -84,7 +84,7 @@ func (c *Controller) addList(args string) {
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully\n", listName))
 	c.view.DisplayMessage(fmt.Sprintf("The id for this shopping list is '%s' . Share it only with people who should have acess to this list\n", sl.Id))
 
-	c.processCloudUpdate(sl)
+	c.ProcessCloudUpdate(sl)
 }
 
 func (c *Controller) joinList(args string) {
@@ -115,7 +115,7 @@ func (c *Controller) joinList(args string) {
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' joined successfully", listName))
 
-	c.processCloudUpdate(sl)
+	c.ProcessCloudUpdate(sl)
 }
 
 func (c *Controller) getMyLists() {
@@ -139,7 +139,7 @@ func (c *Controller) getListInfo(args string) {
 	if !c.doesListExist(id) {
 		return
 	}
-	new_sl := c.processCloudRead(c.cart[id])
+	new_sl := c.ProcessCloudRead(c.cart[id])
 	if new_sl != nil {
 		c.cart[id] = new_sl
 		c.dbController.UpdateListInfo(listName, new_sl)
@@ -200,7 +200,7 @@ func (c *Controller) addProduct(args string) {
 	c.dbController.UpdateListInfo(listName, c.cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' added to list '%s' with quantity %d.\n", productName, listName, quantity))
 
-	c.processCloudUpdate(c.cart[id])
+	c.ProcessCloudUpdate(c.cart[id])
 }
 
 func (c *Controller) deleteProduct(args string) {
@@ -227,7 +227,7 @@ func (c *Controller) deleteProduct(args string) {
 	c.dbController.UpdateListInfo(listName, c.cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' successfully deleted from list '%s'.\n", productName, listName))
 
-	c.processCloudUpdate(c.cart[id])
+	c.ProcessCloudUpdate(c.cart[id])
 }
 
 func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
@@ -265,7 +265,7 @@ func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
 		c.view.DisplayMessage(fmt.Sprintf("Product '%s' quantity decremented to %d in list '%s'.\n", productName, quantity, listName))
 	}
 
-	c.processCloudUpdate(c.cart[id])
+	c.ProcessCloudUpdate(c.cart[id])
 }
 
 func createInitialCart(db *database.DatabaseController) (map[string]*crdts.ShoppingList, error) {
@@ -277,7 +277,7 @@ func createInitialCart(db *database.DatabaseController) (map[string]*crdts.Shopp
 	return cart, nil
 }
 
-func (c *Controller) processCloudUpdate(sl *crdts.ShoppingList) {
+func (c *Controller) ProcessCloudUpdate(sl *crdts.ShoppingList) {
 	if c.rm.IsOnline() {
 		if err := c.writeToServer(sl); err != nil {
 			c.view.DisplayError(err)
@@ -290,7 +290,7 @@ func (c *Controller) processCloudUpdate(sl *crdts.ShoppingList) {
 	}
 }
 
-func (c *Controller) processCloudRead(sl *crdts.ShoppingList) *crdts.ShoppingList {
+func (c *Controller) ProcessCloudRead(sl *crdts.ShoppingList) *crdts.ShoppingList {
 	var merged_sl *crdts.ShoppingList
 
 	//Check if router is online
@@ -346,7 +346,7 @@ func (c *Controller) readFromServer(sl *crdts.ShoppingList) (*crdts.ShoppingList
 	}
 
 	if string(server_feedback[0]) == "NACK" {
-		return nil, fmt.Errorf("server was unable to proceed with read operation")
+		return nil, fmt.Errorf("server was unable to Proceed with read operation")
 	}
 
 	mergedList, err := utils.Deserialize(server_feedback[0])
@@ -365,7 +365,7 @@ func (c *Controller) unblockSocket() {
 	new_soc.SetRcvtimeo(5000 * time.Millisecond)
 	new_soc.SetSndtimeo(5000 * time.Millisecond)
 	c.soc = new_soc
-	if err := c.rm.SetNewSocket(new_soc) ; err != nil {
+	if err := c.rm.SetNewSocket(new_soc); err != nil {
 		fmt.Println(err)
 	}
 }
