@@ -1,4 +1,4 @@
-PORTS=(3000 3010 3020 3030)
+PORTS=(3000 3010 3020 3030 3040)
 FILENAME="serverrunner.go"
 
 for PORT in "${PORTS[@]}"; do

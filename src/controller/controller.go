@@ -9,6 +9,7 @@ import (
 	"sdle/src/view"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pebbe/zmq4"
 )
@@ -18,12 +19,12 @@ type Controller struct {
 	view         *view.CLIView
 	cart         map[string]*crdts.ShoppingList
 	soc          *zmq4.Socket
-	subSoc       *zmq4.Socket
 	rm           *router.RouterMngr
 	userId       string
+	ctx          *zmq4.Context
 }
 
-func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, subSoc *zmq4.Socket, rm *router.RouterMngr, userId string) (*Controller, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr, userId string, ctx *zmq4.Context) (*Controller, error) {
 
 	cart, err := createInitialCart(db)
 	if err != nil {
@@ -35,9 +36,9 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 		view:         view,
 		cart:         cart,
 		soc:          soc,
-		subSoc:       subSoc,
 		rm:           rm,
 		userId:       userId,
+		ctx:          ctx,
 	}, nil
 }
 
@@ -82,7 +83,6 @@ func (c *Controller) addList(args string) {
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully\n", listName))
 	c.view.DisplayMessage(fmt.Sprintf("The id for this shopping list is '%s' . Share it only with people who should have acess to this list\n", sl.Id))
-	c.subSoc.SetSubscribe(sl.Id)
 
 	c.processCloudUpdate(sl)
 }
@@ -114,7 +114,6 @@ func (c *Controller) joinList(args string) {
 
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' joined successfully", listName))
-	c.subSoc.SetSubscribe(sl.Id)
 
 	c.processCloudUpdate(sl)
 }
@@ -140,7 +139,11 @@ func (c *Controller) getListInfo(args string) {
 	if !c.doesListExist(id) {
 		return
 	}
-
+	new_sl := c.processCloudRead(c.cart[id])
+	if new_sl != nil {
+		c.cart[id] = new_sl
+		c.dbController.UpdateListInfo(listName, new_sl)
+	}
 	products, err := c.dbController.ReadListProducts(listName)
 	if err != nil {
 		c.view.DisplayError(err)
@@ -279,28 +282,95 @@ func createInitialCart(db *database.DatabaseController) (map[string]*crdts.Shopp
 
 func (c *Controller) processCloudUpdate(sl *crdts.ShoppingList) {
 	if c.rm.IsOnline() {
-		if err := c.send2Server(sl); err != nil {
+		if err := c.writeToServer(sl); err != nil {
 			c.view.DisplayError(err)
 			c.view.DisplayMessage("Change was still made locally")
 		} else {
 			c.view.DisplayMessage("Server updated")
 		}
 	} else {
-		c.view.DisplayMessage("Server not available. Change only made locally")
+		c.view.DisplayMessage("Router not available. Change only made locally")
 	}
 }
 
-func (c *Controller) send2Server(shoppingList *crdts.ShoppingList) error {
+func (c *Controller) processCloudRead(sl *crdts.ShoppingList) *crdts.ShoppingList {
+	var merged_sl *crdts.ShoppingList
+
+	//Check if router is online
+	if c.rm.IsOnline() {
+		var err error
+		merged_sl, err = c.readFromServer(sl)
+		//Timeout reading from the server
+		if err != nil {
+			c.view.DisplayError(err)
+			c.view.DisplayMessage("Reading locally")
+			return nil
+		} else {
+			return merged_sl
+		}
+	} else {
+		c.view.DisplayMessage("Server not available. Reading locally")
+	}
+	return nil
+}
+
+func (c *Controller) writeToServer(sl *crdts.ShoppingList) error {
 	if c.soc == nil {
 		return fmt.Errorf("socket is not initialized")
 	}
-	if _, err := c.soc.SendBytes(utils.Serialize(shoppingList), 0); err != nil {
+	if _, err := c.soc.SendMessage("write", utils.Serialize(sl)); err != nil {
+		fmt.Println("Errei no primeiro")
 		return fmt.Errorf("failed sending the data to the socket: %w", err)
 	}
-	if _, err := c.soc.RecvMessage(0); err != nil {
+	var server_feedback []string
+	var err error
+	if server_feedback, err = c.soc.RecvMessage(0); err != nil {
+		c.unblockSocket()
 		return fmt.Errorf("timeout to receive response from the server: %w", err)
 	}
+
+	fmt.Println(server_feedback[0])
 	return nil
+}
+
+func (c *Controller) readFromServer(sl *crdts.ShoppingList) (*crdts.ShoppingList, error) {
+	if c.soc == nil {
+		return nil, fmt.Errorf("socket is not initialized")
+	}
+	if _, err := c.soc.SendMessage("read", utils.Serialize(sl)); err != nil {
+		return nil, fmt.Errorf("failed sending the data to the socket: %w", err)
+	}
+
+	var server_feedback [][]byte
+	server_feedback, err := c.soc.RecvMessageBytes(0) // Declare err here
+	if err != nil {
+		c.unblockSocket()
+		return nil, fmt.Errorf("timeout to receive response from the server: %w", err)
+	}
+
+	if string(server_feedback[0]) == "NACK" {
+		return nil, fmt.Errorf("server was unable to proceed with read operation")
+	}
+
+	mergedList, err := utils.Deserialize(server_feedback[0])
+	if err != nil {
+		return nil, fmt.Errorf("failed to deserialize server response: %w", err)
+	}
+
+	fmt.Println("MY CLIENT IS RECEIVING THIS:")
+	fmt.Println(mergedList.String())
+	return mergedList, nil
+}
+
+func (c *Controller) unblockSocket() {
+	c.soc.Close()
+	new_soc, _ := c.ctx.NewSocket(zmq4.REQ)
+	new_soc.SetRcvtimeo(5000 * time.Millisecond)
+	new_soc.SetSndtimeo(5000 * time.Millisecond)
+	c.soc = new_soc
+	if err := c.rm.SetNewSocket(new_soc) ; err != nil {
+		fmt.Println(err)
+	}
 }
 
 func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*crdts.ShoppingList, error) {
@@ -323,6 +393,14 @@ func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*cr
 	}
 
 	return updatedList, nil
+}
+
+func (c *Controller) GetCart() map[string]*crdts.ShoppingList {
+	return c.cart
+}
+
+func (c *Controller) GetDatabaseController() *database.DatabaseController {
+	return c.dbController
 }
 
 // Used for Clients

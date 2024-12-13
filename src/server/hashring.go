@@ -1,9 +1,14 @@
 package server
 
 import (
+	"sdle/src/crdts"
 	"sdle/src/utils"
 	"slices"
 	"sort"
+)
+
+const (
+	N = 3
 )
 
 // Hash Ring Operations - https://highscalability.com/consistent-hashing-algorithm/
@@ -60,8 +65,8 @@ func (hr *HashRing) RemoveServer(server *Server) {
 /**
  * GetServer - returns the server that is responsible for data with the given key
  */
-//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS 
- func (hr *HashRing) GetServer(key string) *Server {
+//TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS
+func (hr *HashRing) getServer(key string) *Server {
 	if len(hr.servers) == 0 {
 		return nil
 	}
@@ -119,3 +124,35 @@ func remove_by_hash(array []uint64, hash uint64) []uint64 {
 func (hr *HashRing) GetServersHashes() map[uint64]string {
 	return hr.serversByHash
 }
+
+
+func (hr *HashRing) GetServersLists(sl *crdts.ShoppingList) ([]*Server, []*Server) {
+	var prefered_list []*Server
+	server_hash := utils.Hash(hr.getServer(sl.Id).GetUrl())
+	prefered_list = append(prefered_list, hr.servers[hr.serversByHash[server_hash]])
+
+	for i := 0; i < len(hr.sortedHash); i++ {
+		if hr.sortedHash[i] == server_hash {
+			for j := 1; j < N; j++ {
+				hash_server := hr.sortedHash[(i+j)%len(hr.sortedHash)]
+				prefered_list = append(prefered_list, hr.servers[hr.serversByHash[hash_server]])
+			}
+			break
+		}
+	}
+	responsibleServerMap := make(map[*Server]bool)
+	for _, server := range prefered_list {
+		responsibleServerMap[server] = true
+	}
+
+
+	var unprefered_list []*Server
+	for _, server := range hr.servers {
+		if !responsibleServerMap[server] {
+			unprefered_list = append(unprefered_list, server)
+		}
+	}
+
+	return prefered_list, unprefered_list
+}
+
