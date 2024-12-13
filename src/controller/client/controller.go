@@ -370,27 +370,6 @@ func (c *Controller) unblockSocket() {
 	}
 }
 
-func (c *Controller) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*crdts.ShoppingList, error) {
-	fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
-	var updatedList *crdts.ShoppingList
-
-	if c.doesListExist(shoppingList.Id) {
-		sl := c.cart[shoppingList.Id]
-		fmt.Println("BEFORE MERGE\n", sl.String())
-
-		sl.Merge(shoppingList)
-		fmt.Println("AFTER MERGE\n", sl.String())
-
-		c.dbController.UpdateListInfo(sl.Id, sl)
-		updatedList = sl
-	} else {
-		c.cart[shoppingList.Id] = shoppingList
-		c.dbController.AddList(shoppingList.Id, shoppingList)
-		updatedList = shoppingList
-	}
-
-	return updatedList, nil
-}
 
 func (c *Controller) GetDatabaseController() *database.DatabaseController {
 	return c.dbController

@@ -2,8 +2,10 @@ package router
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/pebbe/zmq4"
+	"math/rand"
 )
 
 type RouterMngr struct {
@@ -12,22 +14,30 @@ type RouterMngr struct {
 	socket        *zmq4.Socket
 	connected     bool
 	portOffset    int
-	visited 	  map[int]bool
+	visited       map[int]bool
 }
 
 func NewRouterMngr(routers []int, socket *zmq4.Socket, portOffset int) (*RouterMngr, error) {
 
-	if err := socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", routers[0]+ portOffset)); err != nil { return nil, fmt.Errorf("error connecting to router port")}
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	randomIndex := r.Intn(len(routers))
+	randomRouter := routers[randomIndex]
+	
+	fmt.Println(randomRouter)
+
+	if err := socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", randomRouter+portOffset)); err != nil {
+		return nil, fmt.Errorf("error connecting to router port")
+	}
 	visited := make(map[int]bool)
-	visited[routers[0]] = true
+	visited[randomRouter] = true
 
 	return &RouterMngr{
-		currentRouter: routers[0],
+		currentRouter: randomRouter,
 		routers:       routers,
 		socket:        socket,
 		connected:     false,
 		portOffset:    portOffset,
-		visited: 	   visited,
+		visited:       visited,
 	}, nil
 }
 
@@ -43,29 +53,28 @@ func (rm *RouterMngr) SetConnectionStatus(status bool) {
 	rm.connected = status
 }
 
-func (rm *RouterMngr) SetNewSocket(soc *zmq4.Socket) error{
+func (rm *RouterMngr) SetNewSocket(soc *zmq4.Socket) error {
 	rm.socket = soc
-	if err := rm.socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter + rm.portOffset)); err != nil {
+	if err := rm.socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter+rm.portOffset)); err != nil {
 		return fmt.Errorf("error conencting new socket to the router")
 	}
 	return nil
 }
 
 func (rm *RouterMngr) nextRouter(currentPort int) int {
-    var currentIndex int
-    for i, port := range rm.routers {
-        if port == currentPort {
-            currentIndex = i
-            break
-        }
-    }
-    nextIndex := (currentIndex + 1) % len(rm.routers)
-    return rm.routers[nextIndex]
+	var currentIndex int
+	for i, port := range rm.routers {
+		if port == currentPort {
+			currentIndex = i
+			break
+		}
+	}
+	nextIndex := (currentIndex + 1) % len(rm.routers)
+	return rm.routers[nextIndex]
 }
 
-
 func (rm *RouterMngr) SwitchRouter() error {
-	if err := rm.socket.Disconnect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter + rm.portOffset)); err != nil {
+	if err := rm.socket.Disconnect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter+rm.portOffset)); err != nil {
 		return fmt.Errorf("error disconnecting from previous router : %v", err)
 	}
 
@@ -73,9 +82,9 @@ func (rm *RouterMngr) SwitchRouter() error {
 		return fmt.Errorf("error: no more routers")
 	}
 
-	newRouter := rm.nextRouter(rm.currentRouter) 
+	newRouter := rm.nextRouter(rm.currentRouter)
 
-	if err := rm.socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", newRouter + rm.portOffset)); err != nil {
+	if err := rm.socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", newRouter+rm.portOffset)); err != nil {
 		return fmt.Errorf("error switching to new router")
 	}
 	rm.currentRouter = newRouter
@@ -87,7 +96,9 @@ func (rm *RouterMngr) SwitchRouter() error {
 
 func (rm *RouterMngr) AllRoutersVisited() bool {
 	for _, router := range rm.routers {
-		if !rm.visited[router] { return false }
+		if !rm.visited[router] {
+			return false
+		}
 	}
 	return true
 }
@@ -97,4 +108,3 @@ func (rm *RouterMngr) ResetRouters() {
 		rm.visited[router] = false
 	}
 }
-
