@@ -5,36 +5,16 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"sdle/src/controller"
+	controller "sdle/src/controller/server"
 	"sdle/src/crdts"
 	"sdle/src/database"
-	"sdle/src/router"
 	"sdle/src/server"
 	"sdle/src/utils"
-	"sdle/src/view"
-	"strconv"
 	"time"
 
 	"github.com/pebbe/zmq4"
 )
 
-type ServerRunnerInfo struct {
-	port int
-	ctx  *zmq4.Context
-	//Sockets to Gossip
-	in  *zmq4.Socket
-	out *zmq4.Socket
-	//Socket to Receive Messages from the router
-	rl *zmq4.Socket
-	//Sockets to Receive Shoppings Lists from other servers
-	repSl *zmq4.Socket
-
-	// Socket for Pub/Sub communication with proxy
-	pub *zmq4.Socket
-
-	hr *server.HashRing
-	cl *controller.Controller
-}
 
 type SyncResult struct {
 	Success bool
@@ -45,21 +25,6 @@ const (
 	W = 2
 	R = 2
 )
-
-func NewServerRunner(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
-	hr *server.HashRing, cl *controller.Controller, repSl *zmq4.Socket) *ServerRunnerInfo {
-	return &ServerRunnerInfo{
-		port:  port,
-		ctx:   ctx,
-		in:    in,
-		out:   out,
-		rl:    rl,
-		pub:   pub,
-		hr:    hr,
-		cl:    cl,
-		repSl: repSl,
-	}
-}
 
 func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
@@ -95,17 +60,18 @@ func main() {
 	rl, _ := context.NewSocket(zmq4.REP)
 	defer rl.Close()
 
+	for _, router := range config.RoutersPorts {
+		if err := rl.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", router + 1)) ; err != nil {
+			fmt.Println("Error connecting to router:", err)
+		}
+	}
+
 	repSl, _ := context.NewSocket(zmq4.REP)
 	defer repSl.Close()
 
 	pub, _ := context.NewSocket(zmq4.PUB)
 	defer pub.Close()
 
-	rm, err := router.NewRouterMngr(config.RoutersPorts, rl, 1)
-	if err != nil {
-		log.Println("Error connecting to router, working locally")
-	}
-	utils.MonitorHeartbeats(rm)
 
 	if err := out.Connect(outAddr); err != nil {
 		fmt.Println("Error connecting:", err)
@@ -129,25 +95,26 @@ func main() {
 		log.Fatalf("Failed to connect to the database: %v", err)
 	}
 
-	view, _ := view.NewCLIView()
-	controller, err := controller.NewController(db, view, rl, rm, strconv.Itoa(*port), context)
+
+	sr_info := controller.NewServerSockets(*port, context, in, out, rl, pub, hr, repSl)
+	controller, err := controller.NewServerController(db, sr_info, hr)
 	if err != nil {
-		os.Exit(1)
+		log.Fatalf("Failed to connect to the database: %v", err)
 	}
 
-	sr_info := NewServerRunner(*port, context, in, out, rl, pub, hr, controller, repSl)
 
-	go gossip(sr_info)
-	go listen_to_router(sr_info)
-	go listen_to_nodes(sr_info)
-	go checkForHintedShoppingLists(sr_info, context)
+	go gossip(controller)
+	go listen_to_router(controller)
+	go listen_to_nodes(controller)
+	go checkForHintedShoppingLists(controller, context)
 
 	select {}
 }
 
-func gossip(sr *ServerRunnerInfo) {
+func gossip(cl *controller.ServerController) {
+
 	for {
-		_, err := sr.in.Recv(0)
+		_, err := cl.GetSockets().In.Recv(0)
 		if err != nil {
 			fmt.Println("Error receiving message: ", err)
 			continue
@@ -157,16 +124,16 @@ func gossip(sr *ServerRunnerInfo) {
 	}
 }
 
-func listen_to_router(sr *ServerRunnerInfo) {
+func listen_to_router(cl *controller.ServerController) {
 	for {
 		fmt.Println("Ready to receive information from the router")
-		msg, err := sr.rl.RecvMessageBytes(0)
+		msg, err := cl.GetSockets().Rl.RecvMessageBytes(0)
 		if err != nil {
 			log.Fatalf("error listening: %v", err)
 		}
 
 		operation := string(msg[0])
-		 prefered_list, unprefered_list, client_sl := is_server_responsible(msg[1], sr.hr)
+		 prefered_list, unprefered_list, client_sl := is_server_responsible(msg[1], cl.GetHashRing())
 		fmt.Println("THE RESPONSIBLES FOR THIS SHIT ARE:")
 		for _, s := range prefered_list {
 			fmt.Println(s.GetPort())
@@ -174,19 +141,20 @@ func listen_to_router(sr *ServerRunnerInfo) {
 		fmt.Println()
 
 		if operation == "write" {
-			write_operation(sr, prefered_list, unprefered_list, client_sl)
+			write_operation(cl, prefered_list, unprefered_list, client_sl)
 		} else if operation == "read" {
-			read_operation(sr, prefered_list, unprefered_list, client_sl)
+			read_operation(cl, prefered_list, unprefered_list, client_sl)
 		}
 
 	}
 }
 
-func listen_to_nodes(sr *ServerRunnerInfo) {
+func listen_to_nodes(cl *controller.ServerController) {
+	sr := cl.GetSockets()
 	for {
-		msg, err := sr.repSl.RecvMessageBytes(0)
+		msg, err := sr.RepSl.RecvMessageBytes(0)
 		if err != nil {
-			sr.repSl.Send("NACK", 0)
+			sr.RepSl.Send("NACK", 0)
 			continue
 		}
 
@@ -194,36 +162,36 @@ func listen_to_nodes(sr *ServerRunnerInfo) {
 		if operation == "write" {
 			sl, err := utils.Deserialize(msg[1])
 			if err != nil {
-				sr.repSl.Send("NACK", 0)
+				sr.RepSl.Send("NACK", 0)
 			}
 
-			if _, err = sr.cl.UpdateServerDatabase(sl); err != nil {
-				sr.repSl.Send("NACK", 0)
+			if _, err = cl.UpdateServerDatabase(sl); err != nil {
+				sr.RepSl.Send("NACK", 0)
 			}
-			sr.repSl.Send("ACK", 0)
+			sr.RepSl.Send("ACK", 0)
 
 		} else if operation == "read" {
-			server_cl := sr.cl.GetCart()[string(msg[1])]
+			server_cl := cl.GetServerCart()[string(msg[1])]
 			if server_cl != nil {
-				sr.repSl.SendMessage(utils.Serialize(server_cl))
-				msg, _ := sr.repSl.RecvMessageBytes(0)
+				sr.RepSl.SendMessage(utils.Serialize(server_cl))
+				msg, _ := sr.RepSl.RecvMessageBytes(0)
 				new_sl, _ := utils.Deserialize(msg[1])
-				sr.cl.GetCart()[new_sl.Id] = new_sl
+				cl.GetServerCart()[new_sl.Id] = new_sl
 
 			}else{
-				sr.repSl.SendMessage([]byte("NACK"))
+				sr.RepSl.SendMessage([]byte("NACK"))
 			}
 
 		} else if operation == "writeBack" {
 			sl, err := utils.Deserialize(msg[1])
 			if err != nil {
-				sr.repSl.Send("NACK", 0)
+				sr.RepSl.Send("NACK", 0)
 			}
 			sl.Hint = -1
-			if _, err = sr.cl.UpdateServerDatabase(sl); err != nil {
-				sr.repSl.Send("NACK", 0)
+			if _, err = cl.UpdateServerDatabase(sl); err != nil {
+				sr.RepSl.Send("NACK", 0)
 			}
-			sr.repSl.SendMessage("ACK")
+			sr.RepSl.SendMessage("ACK")
 			fmt.Println("ACK SENT")
 		}
 	}
@@ -239,19 +207,20 @@ func is_server_responsible(msg []byte, hr *server.HashRing) ([]*server.Server, [
 	return prefered_list, unprefered_list, sl
 }
 
-func write_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
+func write_operation(cl *controller.ServerController, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
 	c := make(chan SyncResult)
 	write_quorum := 0
 	var failed_ports []int
 
 	number_responses := len(preference_list)
+	sr := cl.GetSockets()
 
 	for _, server := range preference_list {
-		if server.GetPort() != sr.port {
-			go SyncWriteToReplicas(utils.Serialize(client_sl), server, sr.ctx, c)
+		if server.GetPort() != sr.Port {
+			go SyncWriteToReplicas(utils.Serialize(client_sl), server, sr.Ctx, c)
 		} else {
 			number_responses--
-			if _, err := sr.cl.UpdateServerDatabase(client_sl); err != nil {
+			if _, err := cl.UpdateServerDatabase(client_sl); err != nil {
 				continue
 			}
 			write_quorum++
@@ -270,10 +239,10 @@ func write_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unp
 	if !checkQuorum(write_quorum, W) {
 		fmt.Println("Quorum not reached")
 		for _, server := range unprefered_list {
-			if server.GetPort() != sr.port {
+			if server.GetPort() != sr.Port {
 				hint := failed_ports[0]
 				new_hinted_sl := client_sl.NewHintedShoppingList(hint)
-				go SyncWriteToReplicas(utils.Serialize(new_hinted_sl), server, sr.ctx, c)
+				go SyncWriteToReplicas(utils.Serialize(new_hinted_sl), server, sr.Ctx, c)
 
 				result := <-c
 				if result.Success {
@@ -284,30 +253,31 @@ func write_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unp
 				hint := failed_ports[0]
 				new_hinted_sl := client_sl.NewHintedShoppingList(hint)
 
-				if _, err := sr.cl.UpdateServerDatabase(new_hinted_sl); err == nil {
+				if _, err := cl.UpdateServerDatabase(new_hinted_sl); err == nil {
 					write_quorum++
 					failed_ports = failed_ports[1:]
 				}				
 			}
-			if checkQuorum(write_quorum, W) { sr.rl.SendMessage([]byte("ACK")) ; return }
+			if checkQuorum(write_quorum, W) { sr.Rl.SendMessage([]byte("ACK")) ; return }
 		}
-		sr.rl.SendMessage([]byte("NACK"))
+		sr.Rl.SendMessage([]byte("NACK"))
 		return
 	}
-	sr.rl.SendMessage([]byte("ACK"))
+	sr.Rl.SendMessage([]byte("ACK"))
 }
 
-func read_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
+func read_operation(cl *controller.ServerController, preference_list []*server.Server, unprefered_list []*server.Server, client_sl *crdts.ShoppingList) {
 	c := make(chan *crdts.ShoppingList)
 	var sls []*crdts.ShoppingList
+	sr := cl.GetSockets()
 
 	number_responses := len(preference_list)
 	for _, server := range preference_list {
-		if server.GetPort() != sr.port {
-			go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
+		if server.GetPort() != sr.Port {
+			go SyncReadToReplicas(client_sl.Id, server, c, sr.Ctx)
 		} else {
 			number_responses--
-			own_sl := sr.cl.GetCart()[client_sl.Id]
+			own_sl := cl.GetServerCart()[client_sl.Id]
 			if own_sl != nil {
 				sls = append(sls, own_sl)
 			}
@@ -323,15 +293,15 @@ func read_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unpr
 
 	if !checkQuorum(len(sls), R) {
 		for _, server := range unprefered_list {
-			if server.GetPort() != sr.port {
-				go SyncReadToReplicas(client_sl.Id, server, c, sr.ctx)
+			if server.GetPort() != sr.Port {
+				go SyncReadToReplicas(client_sl.Id, server, c, sr.Ctx)
 				result := <-c
 				if result != nil {
 					sls = append(sls, result)
 				}
 			} else {
-				if sr.cl.GetCart()[client_sl.Id] != nil {
-					sls = append(sls, sr.cl.GetCart()[client_sl.Id])
+				if cl.GetServerCart()[client_sl.Id] != nil {
+					sls = append(sls, cl.GetServerCart()[client_sl.Id])
 				}
 			}
 			if checkQuorum(len(sls), R) {
@@ -346,14 +316,14 @@ func read_operation(sr *ServerRunnerInfo, preference_list []*server.Server, unpr
 			client_sl.Merge(other_sl)
 		}
 		for _, preferred := range preference_list {
-			go SyncMergedRead(client_sl, preferred, sr.ctx)
+			go SyncMergedRead(client_sl, preferred, sr.Ctx)
 		}
-		if _, err := sr.rl.SendMessage(utils.Serialize(client_sl)); err != nil {
+		if _, err := sr.Rl.SendMessage(utils.Serialize(client_sl)); err != nil {
 			log.Printf("Error sending message back to the client: %v", err)
 		}
 	} else {
 		fmt.Printf("Read operation was unable to be achieve as read_quorum fell short with a value of %d\n", len(sls))
-		if _, err := sr.rl.SendMessage([]byte("NACK")); err != nil {
+		if _, err := sr.Rl.SendMessage([]byte("NACK")); err != nil {
 			log.Printf("Error sending acknowledgment: %v", err)
 		}
 	}
@@ -437,12 +407,13 @@ func checkQuorum(actual int, goal int) bool {
 	return actual >= goal
 }
 
-func checkForHintedShoppingLists(sr *ServerRunnerInfo, ctx *zmq4.Context) {
+func checkForHintedShoppingLists(cl *controller.ServerController, ctx *zmq4.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 
+	
 	for range ticker.C {
-		for _, sl := range sr.cl.GetCart() {
+		for _, sl := range cl.GetServerCart() {
 			if sl.Hint != -1 {
 				fmt.Println("Send hint to port ", sl.Hint)
 				req_temp, err := ctx.NewSocket(zmq4.REQ)
@@ -472,8 +443,8 @@ func checkForHintedShoppingLists(sr *ServerRunnerInfo, ctx *zmq4.Context) {
 				}
 
 				if response[0] == "ACK" {
-					sr.cl.GetDatabaseController().DeleteList(sl.Id)
-					delete(sr.cl.GetCart(), sl.Id)
+					cl.GetServerDatabaseController().DeleteList(sl.Id)
+					delete(cl.GetServerCart(), sl.Id)
 				}
 
 				req_temp.Close()
