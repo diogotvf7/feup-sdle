@@ -5,9 +5,14 @@ CLEAN_DIR_LOCALS := src/database/locals
 CLEAN_DIR_SERVERS := src/database/server
 
 
+GOSSIP_SCRIPT := tmux.sh
 SERVER_SCRIPT := launch_servers.sh
 ROUTER_SCRIPT := launch_routers.sh
 CLIENT_SCRIPT := launch_clients.sh
+
+gossip: 
+	@echo "Starting gossip protocol..."
+	cd $(SERVER_DIR) && bash ./$(GOSSIP_SCRIPT)
 
 start: start_servers start_routers start_clients
 	@echo "All components started!"

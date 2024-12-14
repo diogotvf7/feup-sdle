@@ -41,7 +41,6 @@ func NewDatabaseController(port int, sqlFilePath string, isClient bool) (*Databa
 //TODO: Function to join list
 
 func (dc *DatabaseController) createDatabase() error {
-
 	if _, err := os.Stat(dc.DbFilePath); os.IsNotExist(err) {
 		db, err := sql.Open("sqlite3", dc.DbFilePath)
 		if err != nil {
@@ -63,38 +62,38 @@ func (dc *DatabaseController) createDatabase() error {
 }
 
 func (dc *DatabaseController) ReadCart() (map[string]*crdts.ShoppingList, error) {
-    db, err := sql.Open("sqlite3", dc.DbFilePath)
-    if err != nil {
-        return nil, err
-    }
-    defer db.Close()
+	db, err := sql.Open("sqlite3", dc.DbFilePath)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
 
-    rows, err := db.Query("SELECT key, value FROM Cart")
-    if err != nil {
-        return nil, fmt.Errorf("an error occurred: %w", err)
-    }
-    defer rows.Close()
+	rows, err := db.Query("SELECT key, value FROM Cart")
+	if err != nil {
+		return nil, fmt.Errorf("an error occurred: %w", err)
+	}
+	defer rows.Close()
 
-    cart := make(map[string]*crdts.ShoppingList)
+	cart := make(map[string]*crdts.ShoppingList)
 
-    for rows.Next() {
+	for rows.Next() {
 		var id string
-        var value []byte
-        if err := rows.Scan(&id, &value); err != nil {
-            return nil, err
-        }
-        sl, err := utils.Deserialize(value)
-        if err != nil {
-            return nil, err
-        }
-        cart[sl.Id] = sl
-    }
+		var value []byte
+		if err := rows.Scan(&id, &value); err != nil {
+			return nil, err
+		}
+		sl, err := utils.Deserialize(value)
+		if err != nil {
+			return nil, err
+		}
+		cart[sl.Id] = sl
+	}
 
-    if err := rows.Err(); err != nil {
-        return nil, err
-    }
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
-    return cart, nil
+	return cart, nil
 }
 
 func (dc *DatabaseController) AddList(key string, value *crdts.ShoppingList) error {
@@ -113,30 +112,30 @@ func (dc *DatabaseController) AddList(key string, value *crdts.ShoppingList) err
 
 func (dc *DatabaseController) ReadListNames() ([]string, error) {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
-    if err != nil {
-        return nil, err
-    }
-    defer db.Close()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
 
-    rows, err := db.Query("SELECT key FROM Cart")
-    if err != nil {
-        return nil, fmt.Errorf("an error occurred: %w", err)
-    }
-    defer rows.Close()
+	rows, err := db.Query("SELECT key FROM Cart")
+	if err != nil {
+		return nil, fmt.Errorf("an error occurred: %w", err)
+	}
+	defer rows.Close()
 
-    var listNames []string
-    for rows.Next() {
-        var key string
-        if err := rows.Scan(&key); err != nil {
-            return nil, err
-        }
+	var listNames []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
 		listNames = append(listNames, key)
 	}
-    if err := rows.Err(); err != nil {
-        return nil, err
-    }
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
-    return listNames, nil
+	return listNames, nil
 
 }
 
@@ -165,12 +164,12 @@ func (dc *DatabaseController) ReadListProducts(key string) ([][2]interface{}, er
 	for _, node := range sl.Elements() {
 		product := [2]interface{}{node.Name, node.Counter.Value()}
 		products = append(products, product)
-	}	
+	}
 
 	return products, nil
 }
 
-func (dc *DatabaseController) UpdateListInfo(key string , shoppingList *crdts.ShoppingList) error {
+func (dc *DatabaseController) UpdateListInfo(key string, shoppingList *crdts.ShoppingList) error {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
 	if err != nil {
 		return err
@@ -181,7 +180,7 @@ func (dc *DatabaseController) UpdateListInfo(key string , shoppingList *crdts.Sh
 	fmt.Println(shoppingList.String())
 
 	value := utils.Serialize(shoppingList)
-	if _, err = db.Exec("INSERT or REPLACE INTO Cart (key, value) VALUES (?, ?)", key, value) ; err != nil {
+	if _, err = db.Exec("INSERT or REPLACE INTO Cart (key, value) VALUES (?, ?)", key, value); err != nil {
 		return err
 	}
 	return nil
@@ -200,7 +199,6 @@ func (dc *DatabaseController) DeleteList(key string) error {
 	}
 	return nil
 }
-
 
 func (dc *DatabaseController) GetListId(key string) (string, error) {
 	db, err := sql.Open("sqlite3", dc.DbFilePath)
@@ -225,4 +223,3 @@ func (dc *DatabaseController) GetListId(key string) (string, error) {
 
 	return sl.Id, nil
 }
-

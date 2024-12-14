@@ -14,48 +14,46 @@ type Item struct {
 }
 
 type ShoppingList struct { // Causal AWSet
-	Name    string
-	Id string
-	Nodes   map[string]Item
-	Cc      *CC
-	Hint    int
+	Name  string
+	Id    string
+	Nodes map[string]Item
+	Cc    *CC
+	Hint  int
 }
 
-
-//TODO ADD FINISHED 
-func NewAWSet(name string, userId string) *ShoppingList {
+// TODO ADD FINISHED
+func NewShoppingList(name string, userId string) *ShoppingList {
 	id := uuid.New().String()
 
 	return &ShoppingList{
-		Name:    name,
-		Id:      id,
-		Nodes:   make(map[string]Item),
-		Cc:      NewCasualContext(userId),
-		Hint:    -1,
+		Name:  name,
+		Id:    id,
+		Nodes: make(map[string]Item),
+		Cc:    NewCasualContext(userId),
+		Hint:  -1,
 	}
 }
 
-func NewAwSetWithId(name string, id string, userId string) *ShoppingList {
+func ImportShoppingList(name string, id string, userId string) *ShoppingList {
 	return &ShoppingList{
-		Name : name, 
-		Id   : id,
-		Nodes:   make(map[string]Item),
-		Cc:      NewCasualContext(userId),
-		Hint:    -1,
+		Name:  name,
+		Id:    id,
+		Nodes: make(map[string]Item),
+		Cc:    NewCasualContext(userId),
+		Hint:  -1,
 	}
 }
 
 func (sl *ShoppingList) NewHintedShoppingList(port int) *ShoppingList {
 	copy := &ShoppingList{
-		Name: sl.Name,
-		Id: sl.Id,
+		Name:  sl.Name,
+		Id:    sl.Id,
 		Nodes: sl.Nodes,
-		Cc: sl.Cc,
-		Hint: port,
+		Cc:    sl.Cc,
+		Hint:  port,
 	}
 	return copy
 }
-
 
 func (s *ShoppingList) Add(name string, quantity int) {
 	next := s.Cc.Next()
@@ -106,7 +104,7 @@ func (s *ShoppingList) Merge(other *ShoppingList) {
 	})
 	s.Nodes = nodes
 	s.Cc.Merge(other.Cc)
-	
+
 	for _, node := range s.Nodes {
 		if otherNode, exists := other.Nodes[node.Name]; exists {
 			node.Counter.Merge(otherNode.Counter)

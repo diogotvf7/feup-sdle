@@ -1,10 +1,16 @@
 package server
 
 import (
+	"bytes"
+	"encoding/gob"
+	"fmt"
+	"log"
+	"math/rand"
 	"sdle/src/crdts"
 	"sdle/src/utils"
 	"slices"
 	"sort"
+	"time"
 )
 
 const (
@@ -25,18 +31,20 @@ const (
  * on the ring making it easier to add and remove servers from the ring
  */
 type HashRing struct {
-	servers       map[string]*Server
-	sortedHash    []uint64
-	serversByHash map[uint64]string
-	replicas      int
+	Owner         int
+	Servers       map[string]*Server
+	SortedHashes  []uint64
+	ServersByHash map[uint64]string
+	Replicas      int
 }
 
-func NewHashRing(replicas int) *HashRing {
+func NewHashRing(owner int, replicas int, fanout int) *HashRing {
 	return &HashRing{
-		servers:       make(map[string]*Server),
-		sortedHash:    []uint64{},
-		serversByHash: make(map[uint64]string),
-		replicas:      replicas,
+		Owner:         owner,
+		Servers:       make(map[string]*Server),
+		SortedHashes:  []uint64{},
+		ServersByHash: make(map[uint64]string),
+		Replicas:      replicas,
 	}
 }
 
@@ -44,45 +52,121 @@ func NewHashRing(replicas int) *HashRing {
  * AddServer - adds the server to the hash ring
  */
 func (hr *HashRing) AddServer(server *Server) {
-	hash := utils.Hash(server.GetUrl())
+	if _, ok := hr.Servers[server.URL]; ok {
+		return
+	}
 
-	hr.serversByHash[hash] = server.GetUrl()
-	hr.servers[server.GetUrl()] = server
-	hr.sortedHash = add_by_hash(hr.sortedHash, hash)
+	hash := utils.Hash(server.URL)
+
+	hr.ServersByHash[hash] = server.URL
+	hr.Servers[server.URL] = server
+	hr.SortedHashes = add_by_hash(hr.SortedHashes, hash)
 }
 
 /**
  * RemoveServer - removes the server from the hash ring
  */
 func (hr *HashRing) RemoveServer(server *Server) {
-	hash := utils.Hash(server.GetUrl())
+	hash := utils.Hash(server.URL)
 
-	delete(hr.serversByHash, hash)
-	delete(hr.servers, server.GetUrl())
-	hr.sortedHash = remove_by_hash(hr.sortedHash, hash)
+	delete(hr.ServersByHash, hash)
+	delete(hr.Servers, server.URL)
+	hr.SortedHashes = remove_by_hash(hr.SortedHashes, hash)
 }
 
 /**
  * GetServer - returns the server that is responsible for data with the given key
  */
 //TODO: MISSING "VIRTUAL COPIES" OF THE SERVERS
-func (hr *HashRing) getServer(key string) *Server {
-	if len(hr.servers) == 0 {
+func (hr *HashRing) GetServer(key string) *Server {
+	if len(hr.Servers) == 0 {
 		return nil
 	}
 
 	hash := utils.Hash(key)
-	idx := sort.Search(len(hr.sortedHash), func(i int) bool {
-		return hr.sortedHash[i] >= hash
+	idx := sort.Search(len(hr.SortedHashes), func(i int) bool {
+		return hr.SortedHashes[i] >= hash
 	})
 
-	if idx == len(hr.sortedHash) {
+	if idx == len(hr.SortedHashes) {
 		idx = 0
 	}
 
-	serverHash := hr.sortedHash[idx]
-	serverID := hr.serversByHash[serverHash]
-	return hr.servers[serverID]
+	serverHash := hr.SortedHashes[idx]
+	serverID := hr.ServersByHash[serverHash]
+	return hr.Servers[serverID]
+}
+
+func (hr *HashRing) Merge(other *HashRing) bool {
+	e := true
+	for _, server := range hr.Servers {
+		copy := other.Servers[server.URL]
+		if copy == nil {
+			fmt.Sprintln("[1] Não tinha a cópia")
+			e = false
+			hr.AddServer(server)
+		} else if server.Status != copy.Status && server.LastUpdate.Before(copy.LastUpdate) {
+			fmt.Sprintln("[2] Não tinha a cópia")
+			e = false
+			hr.GetServer(server.URL).SetStatus(copy.Status)
+		}
+	}
+	for _, server := range other.Servers {
+		copy := hr.Servers[server.URL]
+		if copy == nil {
+			fmt.Sprintln("[2] Não tinha a cópia")
+			e = false
+			hr.AddServer(server)
+		} else if server.Status != copy.Status && server.LastUpdate.Before(copy.LastUpdate) {
+			e = false
+			hr.GetServer(server.URL).SetStatus(copy.Status)
+		}
+	}
+
+	return e
+}
+
+func (hr *HashRing) SelectRandom(fanout int) []*Server {
+	selected := []*Server{}
+	rand.New(rand.NewSource(time.Now().Unix()))
+	for i := 0; i < fanout; i++ {
+		random := rand.Intn(len(hr.SortedHashes))
+		hash := hr.SortedHashes[random]
+		name := hr.ServersByHash[hash]
+		selected = append(selected, hr.Servers[name])
+	}
+	return selected
+}
+
+func (hr *HashRing) Serialize() []byte {
+	var buffer bytes.Buffer
+	encoder := gob.NewEncoder(&buffer)
+	err := encoder.Encode(*hr)
+	if err != nil {
+		log.Fatalf("Failed to encode ShoppingList: %v", err)
+	}
+
+	return buffer.Bytes()
+}
+
+func DeserializeHashRing(data string) (*HashRing, error) {
+	decoder := gob.NewDecoder(bytes.NewReader([]byte(data)))
+	var hr HashRing
+	err := decoder.Decode(&hr)
+	if err != nil {
+		return nil, err
+	}
+
+	return &hr, nil
+}
+
+func (hr *HashRing) AllUp() bool {
+	for _, server := range hr.Servers {
+		if !server.Status {
+			return false
+		}
+	}
+	return true
 }
 
 /**
@@ -122,20 +206,31 @@ func remove_by_hash(array []uint64, hash uint64) []uint64 {
 }
 
 func (hr *HashRing) GetServersHashes() map[uint64]string {
-	return hr.serversByHash
+	return hr.ServersByHash
 }
 
+func (hr *HashRing) ToString() string {
+	str := ""
+	for _, sv := range hr.Servers {
+		if sv.Status {
+			str += " [" + sv.URL + " \033[92m✓\033[39m] "
+		} else {
+			str += " [" + sv.URL + " \033[91m✗\033[39m] "
+		}
+	}
+	return str
+}
 
 func (hr *HashRing) GetServersLists(sl *crdts.ShoppingList) ([]*Server, []*Server) {
 	var prefered_list []*Server
-	server_hash := utils.Hash(hr.getServer(sl.Id).GetUrl())
-	prefered_list = append(prefered_list, hr.servers[hr.serversByHash[server_hash]])
+	server_hash := utils.Hash(hr.GetServer(sl.Id).URL)
+	prefered_list = append(prefered_list, hr.Servers[hr.ServersByHash[server_hash]])
 
-	for i := 0; i < len(hr.sortedHash); i++ {
-		if hr.sortedHash[i] == server_hash {
+	for i := 0; i < len(hr.SortedHashes); i++ {
+		if hr.SortedHashes[i] == server_hash {
 			for j := 1; j < N; j++ {
-				hash_server := hr.sortedHash[(i+j)%len(hr.sortedHash)]
-				prefered_list = append(prefered_list, hr.servers[hr.serversByHash[hash_server]])
+				hash_server := hr.SortedHashes[(i+j)%len(hr.SortedHashes)]
+				prefered_list = append(prefered_list, hr.Servers[hr.ServersByHash[hash_server]])
 			}
 			break
 		}
@@ -145,9 +240,8 @@ func (hr *HashRing) GetServersLists(sl *crdts.ShoppingList) ([]*Server, []*Serve
 		responsibleServerMap[server] = true
 	}
 
-
 	var unprefered_list []*Server
-	for _, server := range hr.servers {
+	for _, server := range hr.Servers {
 		if !responsibleServerMap[server] {
 			unprefered_list = append(unprefered_list, server)
 		}
@@ -155,4 +249,3 @@ func (hr *HashRing) GetServersLists(sl *crdts.ShoppingList) ([]*Server, []*Serve
 
 	return prefered_list, unprefered_list
 }
-

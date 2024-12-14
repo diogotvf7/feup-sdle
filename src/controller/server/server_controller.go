@@ -5,6 +5,8 @@ import (
 	"sdle/src/crdts"
 	"sdle/src/database"
 	"sdle/src/server"
+	"sync"
+
 	"github.com/pebbe/zmq4"
 )
 
@@ -21,6 +23,7 @@ type ServerSockets struct {
 	// Socket for Pub/Sub communication with proxy
 	Pub *zmq4.Socket
 }
+
 func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
 	hr *server.HashRing, repSl *zmq4.Socket) *ServerSockets {
 	return &ServerSockets{
@@ -37,12 +40,16 @@ func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.So
 type ServerController struct {
 	dbController *database.DatabaseController
 	cart         map[string]*crdts.ShoppingList
-	ssoc 		 *ServerSockets
-	hr           *server.HashRing
+	ssoc         *ServerSockets
+
+	hr    *server.HashRing
+	mu_hr sync.Mutex
+
+	infected bool
+	mu_i     sync.Mutex
 }
 
 func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, hr *server.HashRing) (*ServerController, error) {
-
 	cart, err := createInitialServerCart(db)
 	if err != nil {
 		return nil, err
@@ -54,6 +61,24 @@ func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, h
 		ssoc:         ssoc,
 		hr:           hr,
 	}, nil
+}
+
+func (c *ServerController) IsInfected() bool {
+	return c.infected
+}
+
+func (c *ServerController) SetInfected(infected bool) {
+	c.mu_i.Lock()
+	c.infected = infected
+	c.mu_i.Unlock()
+}
+
+func (c *ServerController) LockHashRing() {
+	c.mu_hr.Lock()
+}
+
+func (c *ServerController) UnlockHashRing() {
+	c.mu_hr.Unlock()
 }
 
 func (c *ServerController) GetServerDbController() *database.DatabaseController {
@@ -87,7 +112,6 @@ func (c *ServerController) doesListExistServer(id string) bool {
 	}
 	return false
 }
-
 
 func (c *ServerController) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*crdts.ShoppingList, error) {
 	fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
