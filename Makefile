@@ -10,10 +10,6 @@ SERVER_SCRIPT := launch_servers.sh
 ROUTER_SCRIPT := launch_routers.sh
 CLIENT_SCRIPT := launch_clients.sh
 
-gossip: 
-	@echo "Starting gossip protocol..."
-	cd $(SERVER_DIR) && bash ./$(GOSSIP_SCRIPT)
-
 start: start_servers start_routers start_clients
 	@echo "All components started!"
 
@@ -39,3 +35,6 @@ clean_db_locals:
 	@echo "Cleaning .db files in $(CLEAN_DIR_LOCALS)..."
 	rm -f $(CLEAN_DIR_LOCALS)/*.db
 
+gossip: 
+	@echo "Starting gossip protocol..."
+	cd $(SERVER_DIR) && bash ./$(GOSSIP_SCRIPT)

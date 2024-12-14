@@ -213,9 +213,9 @@ func (hr *HashRing) ToString() string {
 	str := ""
 	for _, sv := range hr.Servers {
 		if sv.Status {
-			str += " [" + sv.URL + " \033[92m✓\033[39m] "
+			str += " [" + sv.String() + " \033[92m✓\033[39m] "
 		} else {
-			str += " [" + sv.URL + " \033[91m✗\033[39m] "
+			str += " [" + sv.String() + " \033[91m✗\033[39m] "
 		}
 	}
 	return str

@@ -97,7 +97,7 @@ func write_operation(cl *controller.ServerController, preference_list []*server.
 
 	for _, server := range preference_list {
 		if server.Port != sr.Port {
-			go SyncWriteToReplicas(utils.Serialize(client_sl), server, sr.Ctx, c)
+			go sync_write_to_replicas(utils.Serialize(client_sl), server, sr.Ctx, c)
 		} else {
 			number_responses--
 			if _, err := cl.UpdateServerDatabase(client_sl); err != nil {
@@ -116,13 +116,13 @@ func write_operation(cl *controller.ServerController, preference_list []*server.
 		}
 	}
 
-	if !checkQuorum(write_quorum, W) {
+	if !check_quorum(write_quorum, W) {
 		fmt.Println("Quorum not reached")
 		for _, server := range unprefered_list {
 			if server.Port != sr.Port {
 				hint := failed_ports[0]
 				new_hinted_sl := client_sl.NewHintedShoppingList(hint)
-				go SyncWriteToReplicas(utils.Serialize(new_hinted_sl), server, sr.Ctx, c)
+				go sync_write_to_replicas(utils.Serialize(new_hinted_sl), server, sr.Ctx, c)
 
 				result := <-c
 				if result.Success {
@@ -138,7 +138,7 @@ func write_operation(cl *controller.ServerController, preference_list []*server.
 					failed_ports = failed_ports[1:]
 				}
 			}
-			if checkQuorum(write_quorum, W) {
+			if check_quorum(write_quorum, W) {
 				sr.Rl.SendMessage([]byte("ACK"))
 				return
 			}
@@ -157,7 +157,7 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 	number_responses := len(preference_list)
 	for _, server := range preference_list {
 		if server.Port != sr.Port {
-			go SyncReadToReplicas(client_sl.Id, server, c, sr.Ctx)
+			go sync_read_to_replicas(client_sl.Id, server, c, sr.Ctx)
 		} else {
 			number_responses--
 			own_sl := cl.GetServerCart()[client_sl.Id]
@@ -174,10 +174,10 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 		}
 	}
 
-	if !checkQuorum(len(sls), R) {
+	if !check_quorum(len(sls), R) {
 		for _, server := range unprefered_list {
 			if server.Port != sr.Port {
-				go SyncReadToReplicas(client_sl.Id, server, c, sr.Ctx)
+				go sync_read_to_replicas(client_sl.Id, server, c, sr.Ctx)
 				result := <-c
 				if result != nil {
 					sls = append(sls, result)
@@ -187,7 +187,7 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 					sls = append(sls, cl.GetServerCart()[client_sl.Id])
 				}
 			}
-			if checkQuorum(len(sls), R) {
+			if check_quorum(len(sls), R) {
 				break
 			}
 		}
@@ -199,7 +199,7 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 			client_sl.Merge(other_sl)
 		}
 		for _, preferred := range preference_list {
-			go SyncMergedRead(client_sl, preferred, sr.Ctx)
+			go sync_merged_read(client_sl, preferred, sr.Ctx)
 		}
 		if _, err := sr.Rl.SendMessage(utils.Serialize(client_sl)); err != nil {
 			log.Printf("Error sending message back to the client: %v", err)
@@ -212,7 +212,7 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 	}
 }
 
-func SyncWriteToReplicas(msg []byte, server *server.Server, ctx *zmq4.Context, c chan SyncResult) {
+func sync_write_to_replicas(msg []byte, server *server.Server, ctx *zmq4.Context, c chan SyncResult) {
 	req_temp, _ := ctx.NewSocket(zmq4.REQ)
 	req_temp.SetRcvtimeo(2000 * time.Millisecond)
 
@@ -236,7 +236,7 @@ func SyncWriteToReplicas(msg []byte, server *server.Server, ctx *zmq4.Context, c
 	req_temp.Close()
 }
 
-func SyncReadToReplicas(id string, server *server.Server, c chan *crdts.ShoppingList, ctx *zmq4.Context) {
+func sync_read_to_replicas(id string, server *server.Server, c chan *crdts.ShoppingList, ctx *zmq4.Context) {
 	req_temp, err := ctx.NewSocket(zmq4.REQ)
 	if err != nil {
 		c <- nil
@@ -268,7 +268,7 @@ func SyncReadToReplicas(id string, server *server.Server, c chan *crdts.Shopping
 	req_temp.Close()
 }
 
-func SyncMergedRead(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.Context) {
+func sync_merged_read(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.Context) {
 	req_temp, err := ctx.NewSocket(zmq4.REQ)
 	if err != nil {
 		return
@@ -288,7 +288,7 @@ func SyncMergedRead(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.Con
 	req_temp.Close()
 }
 
-func checkQuorum(actual int, goal int) bool {
+func check_quorum(actual int, goal int) bool {
 	return actual >= goal
 }
 
@@ -479,7 +479,7 @@ func main() {
 
 	sv := server.NewServer(*port, fmt.Sprintf("tcp://127.0.0.1:%d", *port))
 
-	//Ports for inner communication between the servers
+	// Ports for inner communication between the servers
 	var inAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+GOSSIP_IN_OFFSET)
 	var outAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+GOSSIP_OUT_OFFSET)
 	var repSlAddr string = fmt.Sprintf("tcp://*:%d", *port+SL_OUT_OFFSET)

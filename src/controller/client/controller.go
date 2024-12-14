@@ -370,7 +370,6 @@ func (c *Controller) unblockSocket() {
 	}
 }
 
-
 func (c *Controller) GetDatabaseController() *database.DatabaseController {
 	return c.dbController
 }
