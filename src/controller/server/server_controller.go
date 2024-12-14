@@ -1,7 +1,6 @@
 package controller
 
 import (
-	"fmt"
 	"sdle/src/crdts"
 	"sdle/src/database"
 	"sdle/src/server"
@@ -20,19 +19,15 @@ type ServerSockets struct {
 	Rl *zmq4.Socket
 	//Sockets to Receive Shoppings Lists from other servers
 	RepSl *zmq4.Socket
-	// Socket for Pub/Sub communication with proxy
-	Pub *zmq4.Socket
 }
 
-func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
-	hr *server.HashRing, repSl *zmq4.Socket) *ServerSockets {
+func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, repSl *zmq4.Socket) *ServerSockets {
 	return &ServerSockets{
 		Port:  port,
 		Ctx:   ctx,
 		In:    in,
 		Out:   out,
 		Rl:    rl,
-		Pub:   pub,
 		RepSl: repSl,
 	}
 }
@@ -85,6 +80,11 @@ func (c *ServerController) GetServerDbController() *database.DatabaseController 
 	return c.dbController
 }
 
+
+func (c *ServerController) AddShoppingListToCart(sl *crdts.ShoppingList){
+	c.cart[sl.Id] = sl
+}
+
 func (c *ServerController) GetServerCart() map[string]*crdts.ShoppingList {
 	return c.cart
 }
@@ -113,26 +113,23 @@ func (c *ServerController) doesListExistServer(id string) bool {
 	return false
 }
 
-func (c *ServerController) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (*crdts.ShoppingList, error) {
-	fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
-	var updatedList *crdts.ShoppingList
+func (c *ServerController) UpdateServerDatabase(shoppingList *crdts.ShoppingList) (error) {
+	//fmt.Println("RECEIVED SHOPPING LIST\n", shoppingList.String())
 
 	if c.doesListExistServer(shoppingList.Id) {
 		sl := c.cart[shoppingList.Id]
-		fmt.Println("BEFORE MERGE\n", sl.String())
+		//fmt.Println("BEFORE MERGE\n", sl.String())
 
 		sl.Merge(shoppingList)
-		fmt.Println("AFTER MERGE\n", sl.String())
+		//fmt.Println("AFTER MERGE\n", sl.String())
 
 		c.dbController.UpdateListInfo(sl.Id, sl)
-		updatedList = sl
 	} else {
 		c.cart[shoppingList.Id] = shoppingList
 		c.dbController.AddList(shoppingList.Id, shoppingList)
-		updatedList = shoppingList
 	}
 
-	return updatedList, nil
+	return nil
 }
 
 func (c *ServerController) GetServerDatabaseController() *database.DatabaseController {
