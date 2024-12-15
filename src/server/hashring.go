@@ -226,9 +226,16 @@ func remove(slice []uint64, idx int) []uint64 {
 
 func remove_by_hash(array []uint64, hash uint64) []uint64 {
 	idx := sort.Search(len(array), func(i int) bool {
-		return array[i] == hash
+		return array[i] >= hash
 	})
-	return remove(array, idx)
+
+	// Validate index and ensure it matches the hash
+	if idx < len(array) && array[idx] == hash {
+		return remove(array, idx)
+	}
+
+	// If not found, return the original array
+	return array
 }
 
 func (hr *HashRing) GetServersHashes() map[uint64]string {
