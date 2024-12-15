@@ -10,9 +10,7 @@ import (
 	"sdle/src/database"
 	"sdle/src/server"
 	. "sdle/src/utils"
-	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pebbe/zmq4"
@@ -45,10 +43,12 @@ func listen_to_nodes(cl *controller.ServerController) {
 				sr.RepSl.Send("NACK", 0)
 			}
 
+			cl.LockWrite()
 			if _, err = cl.UpdateServerDatabase(sl); err != nil {
 				sr.RepSl.Send("NACK", 0)
 			}
 			sr.RepSl.Send("ACK", 0)
+			cl.UnlockWrite()
 
 		} else if operation == "read" {
 			server_cl := cl.GetServerCart()[string(msg[1])]
@@ -346,7 +346,7 @@ func listen_to_router(cl *controller.ServerController) {
 		}
 
 		operation := string(msg[0])
-		prefered_list, unprefered_list, client_sl := get_responsible_servers(msg[1], cl.GetOHashRing())
+		prefered_list, unprefered_list, client_sl := get_responsible_servers(msg[1], cl.GetHashRing())
 		fmt.Println("THE RESPONSIBLES FOR THIS SHIT ARE:")
 		for _, s := range prefered_list {
 			fmt.Println(s.Port)
@@ -362,11 +362,11 @@ func listen_to_router(cl *controller.ServerController) {
 }
 
 func send_gossip(cl *controller.ServerController) {
-	// LOG("send_gossip", cl.GetOHashRing().String())
+	LOG("send_gossip", cl.GetHashRing().String())
 	res := make([]bool, FANOUT)
 	var wg sync.WaitGroup
 	for cl.IsInfected() {
-		selected_servers := cl.GetOHashRing().SelectRandom(FANOUT)
+		selected_servers := cl.GetHashRing().SelectRandom(FANOUT)
 		// LOG(fmt.Sprintf("Snd gossip : %d ➡️", cl.GetSockets().Port), fmt.Sprintf("%v", selected_servers))
 
 		for i, s := range selected_servers {
@@ -384,7 +384,7 @@ func send_gossip(cl *controller.ServerController) {
 
 				}
 
-				if _, err := socket.SendMessage(cl.GetOHashRing().Serialize()); err != nil {
+				if _, err := socket.SendMessage(cl.GetHashRing().Serialize()); err != nil {
 					log.Fatalf("error sending message: %v", err)
 				}
 
@@ -395,12 +395,12 @@ func send_gossip(cl *controller.ServerController) {
 						return
 					} else { // Didn't receive a response from a server that is supposed to be up
 						LOG("ERROR", fmt.Sprintf("%v", err))
-						cl.GetOHashRing().GetServer(s.URL).SetStatus(false)
+						cl.GetHashRing().GetServer(s.URL).SetStatus(false)
 						res[i] = false
 						return
 					}
 				} else if string(msg[0]) == "ACK" { // Received an ACK
-					cl.GetOHashRing().GetServer(s.URL).SetStatus(true)
+					cl.GetHashRing().GetServer(s.URL).SetStatus(true)
 					res[i] = true
 				} else { // Received a message that is not an ACK, there are updates to the hash ring that need to be merged
 					rhr, err := server.DeserializeHashRing(msg[0])
@@ -408,9 +408,10 @@ func send_gossip(cl *controller.ServerController) {
 						log.Fatalf("error deserializing message: %v", err)
 					}
 
-					cl.SetReadyToRebalance() // Passar para detro do merge
+					cl.SetNeedsRebalance(true)
 					cl.LockHashRing()
-					res[i] = cl.GetOHashRing().Merge(rhr)
+					var changes, _, _ bool = cl.GetHashRing().Merge(rhr)
+					res[i] = !changes
 					cl.UnlockHashRing()
 				}
 			}()
@@ -439,21 +440,23 @@ func listen_to_gossip(cl *controller.ServerController) {
 		}
 
 		cl.LockHashRing()
-		var uptodate bool = cl.GetOHashRing().Merge(rhr)
+		var changes, addedServers, _ bool = cl.GetHashRing().Merge(rhr)
 		cl.UnlockHashRing()
 
 		// LOG(fmt.Sprintf("Rcv gossip : %d ⬅️ %d", cl.GetSockets().Port, rhr.Owner), rhr.ToString())
 
-		if uptodate {
+		if !changes {
 			if _, err := cl.GetSockets().Gossip.SendMessage([]byte("ACK")); err != nil {
 				log.Printf("Error sending ACK: %v", err)
 			}
 		} else {
-			if _, err := cl.GetSockets().Gossip.SendMessage(cl.GetOHashRing().Serialize()); err != nil {
+			if _, err := cl.GetSockets().Gossip.SendMessage(cl.GetHashRing().Serialize()); err != nil {
 				log.Fatalf("error sending message: %v", err)
 			}
 
-			cl.SetReadyToRebalance() // Passar para detro do merge
+			if addedServers {
+				cl.SetNeedsRebalance(true)
+			}
 			cl.SetInfected(true)
 			go send_gossip(cl)
 		}
@@ -466,13 +469,13 @@ func cron_job(cl *controller.ServerController) {
 		now := time.Now()
 		seconds := now.Second()
 
-		if seconds%2 == 0 {
-			cl.LockHashRing()
-			LOG("Hashring", cl.GetOHashRing().String())
-			cl.UnlockHashRing()
-		}
+		// if seconds%2 == 0 {
+		// 	cl.LockHashRing()
+		// 	LOG("Hashring", cl.GetHashRing().String())
+		// 	cl.UnlockHashRing()
+		// }
 
-		if seconds%10 == 0 {
+		if seconds%2 == 0 {
 			fmt.Print("\n\n")
 			cl.SetInfected(true)
 			go send_gossip(cl)
@@ -517,7 +520,7 @@ func send_rebalance(cl *controller.ServerController, s *server.Server, sl *crdts
 		return true
 	}
 
-	for _, server := range cl.GetOHashRing().Servers {
+	for _, server := range cl.GetHashRing().Servers {
 		dealer_socket := cl.GetSockets().RDS[server.Port]
 		if server.Port == cl.GetSockets().Port || dealer_socket != nil {
 			continue
@@ -567,175 +570,33 @@ func send_rebalance(cl *controller.ServerController, s *server.Server, sl *crdts
 }
 
 func rebalance(cl *controller.ServerController) {
-	var wg sync.WaitGroup
-
-	LOG("Rebalance", fmt.Sprintf("Rebalancing %d lists", len(cl.GetServerCart())))
-	for _, list := range cl.GetServerCart() {
-		prefered_list, _ := cl.GetUHashRing().GetServersLists(list)
-
-		for _, s := range prefered_list {
-			wg.Add(1)
-			go func(s *server.Server) {
-				defer wg.Done()
-				LOG("Rebalance", fmt.Sprintf("Sending to %d", s.Port+REBALANCE_DEALER_OFFSET))
-
-				if !send_rebalance(cl, s, list) {
-					LOG("Rebalance", fmt.Sprintf("Failed to send to %d", s.Port+REBALANCE_DEALER_OFFSET))
-				} else {
-					LOG("Rebalance", fmt.Sprintf("Sent to %d with success", s.Port+REBALANCE_DEALER_OFFSET))
-				}
-			}(s)
-		}
-	}
-	wg.Wait()
-
-	LOG("DEBUG", cl.GetOHashRing().String())
-	// cl.LockHashRing()
-	// cl.GetOHashRing().GetOwner().RS = 2
-	// cl.UnlockHashRing()
-}
-
-func request_state_confirmation(cl *controller.ServerController, s *server.Server, state int) bool {
-	LOG("request_state_confirmation", fmt.Sprintf("Requesting state confirmation from %d", s.Port))
-	socket, err := cl.GetSockets().Ctx.NewSocket(zmq4.REQ)
-	if err != nil {
-		LOG("ERROR", fmt.Sprintf("Error creating socket: %v", err))
-		return false
-	}
-	defer socket.Close()
-
-	URL := GetURL(s.Port + STATE_CONFIRM_OFFSET)
-	if err := socket.Connect(URL); err != nil {
-		LOG("ERROR", fmt.Sprintf("3. Error connecting to %d: %v", s.Port+STATE_CONFIRM_OFFSET, err))
-		return false
-	}
-
-	message := fmt.Sprintf("%d", state)
-	if _, err := socket.SendMessage(message); err != nil {
-		LOG("ERROR", fmt.Sprintf("Error sending message: %v", err))
-		return false
-	}
-
-	ack, err := socket.RecvMessage(0)
-	if err != nil {
-		LOG("ERROR", fmt.Sprintf("Error receiving message: %v", err))
-		return false
-	} else if ack[0] != "ACK" {
-		LOG("ERROR", fmt.Sprintf("Received %s from %d", ack[0], s.Port))
-		return false
-	}
-
-	LOG("request_state_confirmation", fmt.Sprintf("Received ACK from %d", s.Port))
-	return true
-}
-
-func listen_to_state_confirmation(cl *controller.ServerController) {
-	LOG("listen_to_state_confirmation")
-
 	for {
-		msg, err := cl.GetSockets().SC.RecvMessage(0)
-		if err != nil {
-			LOG("ERROR", fmt.Sprintf("Error receiving message: %v", err))
-			continue
-		}
+		if cl.NeedsRebalance() {
+			cl.LockWrite()
+			LOG("Rebalance", fmt.Sprintf("Rebalancing %d lists", len(cl.GetServerCart())))
+			var wg sync.WaitGroup
+			for _, list := range cl.GetServerCart() {
+				prefered_list, _ := cl.GetHashRing().GetServersLists(list)
 
-		state, err := strconv.Atoi(msg[0])
-		if err != nil {
-			LOG("ERROR", fmt.Sprintf("Error converting message to int: %v", err))
-			cl.GetSockets().SC.SendMessage("NACK")
-			continue
-		}
+				for _, s := range prefered_list {
+					wg.Add(1)
+					go func(s *server.Server) {
+						defer wg.Done()
+						LOG("Rebalance", fmt.Sprintf("Sending to %d", s.Port+REBALANCE_DEALER_OFFSET))
 
-		cl.LockHashRing()
-		if cl.GetOHashRing().ReadyStateQuorum(state) {
-			// if cl.GetOHashRing().GetOwner().RS == state {
-			cl.GetSockets().SC.SendMessage("ACK")
-		} else {
-			cl.GetSockets().SC.SendMessage("NACK")
-		}
-		cl.UnlockHashRing()
-	}
-}
-
-func rebalance_state_machine(cl *controller.ServerController) {
-	LOG("rebalance_state_machine")
-	rebalance_state := 1
-	max_retries := 5               // Maximum number of retries
-	retry_delay := time.Second * 2 // Delay between retries
-
-	for {
-		switch rebalance_state {
-		case 1:
-			ack_quorum := int32(len(cl.GetOHashRing().Servers) - 1)
-
-			// Retry logic for level 1
-			for {
-				ack_count := collect_acks(cl, ack_quorum, 1, max_retries, retry_delay)
-				if ack_count >= ack_quorum {
-					LOG("Rebalance", "Achieved ready state quorum : level 1")
-					break
+						if !send_rebalance(cl, s, list) {
+							LOG("Rebalance", fmt.Sprintf("Failed to send to %d", s.Port+REBALANCE_DEALER_OFFSET))
+						} else {
+							LOG("Rebalance", fmt.Sprintf("Sent to %d with success", s.Port+REBALANCE_DEALER_OFFSET))
+						}
+					}(s)
 				}
-				LOG("Rebalance", "Retrying for level 1 quorum")
 			}
-
-			rebalance(cl)
-			rebalance_state = 2
-			cl.LockHashRing()
-			cl.GetOHashRing().GetOwner().RS = 2
-			cl.UnlockHashRing()
-		case 2:
-			ack_quorum := int32(len(cl.GetOHashRing().Servers) - 1)
-
-			// Retry logic for level 2
-			for {
-				ack_count := collect_acks(cl, ack_quorum, 2, max_retries, retry_delay)
-				if ack_count >= ack_quorum {
-					LOG("Rebalance", "Achieved ready state quorum : level 2")
-					break
-				}
-				LOG("Rebalance", "Retrying for level 2 quorum")
-			}
-
-			cl.LockHashRing()
-			cl.SynchHashRing()
-			cl.UnlockHashRing()
-			rebalance_state = 0
-		default:
+			wg.Wait()
+			cl.SetNeedsRebalance(false)
+			cl.UnlockWrite()
 		}
 	}
-}
-
-func collect_acks(cl *controller.ServerController, ack_quorum int32, state int, max_retries int, retry_delay time.Duration) int32 {
-	var ack_count int32 = 0
-	var wg sync.WaitGroup // WaitGroup to synchronize all goroutines
-
-	for _, s := range cl.GetOHashRing().Servers {
-		if s.Port != cl.GetSockets().Port {
-			wg.Add(1) // Increment the WaitGroup counter
-
-			// Launch a goroutine for each server
-			go func(server *server.Server) {
-				defer wg.Done() // Decrement the counter when the goroutine completes
-				retries := 0
-
-				for retries < max_retries {
-					if request_state_confirmation(cl, server, state) {
-						atomic.AddInt32(&ack_count, 1)
-						return // Stop retrying if an ACK is received
-					} else {
-						LOG("Rebalance", fmt.Sprintf("NACK received from server %d, retrying...", server.Port))
-						retries++
-						time.Sleep(retry_delay)
-					}
-				}
-
-				LOG("Rebalance", fmt.Sprintf("Max retries reached for server %d", server.Port))
-			}(s)
-		}
-	}
-
-	wg.Wait() // Wait for all goroutines to finish
-	return atomic.LoadInt32(&ack_count)
 }
 
 func main() {
@@ -830,8 +691,7 @@ func main() {
 	go listen_to_gossip(controller)
 	go send_gossip(controller)
 	go listen_to_rebalance(controller)
-	go rebalance_state_machine(controller)
-	go listen_to_state_confirmation(controller)
+	go rebalance(controller)
 
 	select {}
 }

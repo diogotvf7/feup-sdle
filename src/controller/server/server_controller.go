@@ -58,7 +58,9 @@ type ServerController struct {
 	infected bool
 	mu_i     sync.Mutex
 
-	rebalance_state int
+	needs_rebalance bool
+
+	mu_write sync.Mutex
 }
 
 func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, hr *server.HashRing) (*ServerController, error) {
@@ -76,8 +78,17 @@ func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, h
 		mu_hr:           sync.Mutex{},
 		infected:        true,
 		mu_i:            sync.Mutex{},
-		rebalance_state: 0,
+		needs_rebalance: false,
+		mu_write:        sync.Mutex{},
 	}, nil
+}
+
+func (c *ServerController) LockWrite() {
+	c.mu_write.Lock()
+}
+
+func (c *ServerController) UnlockWrite() {
+	c.mu_write.Unlock()
 }
 
 func (c *ServerController) LockSockets() {
@@ -94,12 +105,12 @@ func (c *ServerController) SynchHashRing() {
 	c.mu_hr.Unlock()
 }
 
-func (c *ServerController) SetReadyToRebalance() {
-	c.mu_hr.Lock()
-	c.rebalance_state = 1
-	c.ohr.GetOwner().SetRebalancingState(1)
-	c.uhr = c.ohr.Copy()
-	c.mu_hr.Unlock()
+func (c *ServerController) NeedsRebalance() bool {
+	return c.needs_rebalance
+}
+
+func (c *ServerController) SetNeedsRebalance(needs_rebalance bool) {
+	c.needs_rebalance = needs_rebalance
 }
 
 func (c *ServerController) IsInfected() bool {
@@ -130,12 +141,8 @@ func (c *ServerController) GetServerCart() map[string]*crdts.ShoppingList {
 	return c.cart
 }
 
-func (c *ServerController) GetOHashRing() *server.HashRing {
+func (c *ServerController) GetHashRing() *server.HashRing {
 	return c.ohr
-}
-
-func (c *ServerController) GetUHashRing() *server.HashRing {
-	return c.uhr
 }
 
 func (c *ServerController) GetSockets() *ServerSockets {

@@ -51,18 +51,6 @@ func (hr *HashRing) GetReplicas() int {
 	return hr.Replicas
 }
 
-func (hr *HashRing) ReadyStateQuorum(state int) bool {
-	for _, server := range hr.Servers {
-		if server.RS == 2 && state == 1 {
-			continue
-		}
-		if server.RS != state {
-			return false
-		}
-	}
-	return true
-}
-
 func (hr *HashRing) GetOwner() *Server {
 	return hr.Owner
 }
@@ -124,32 +112,37 @@ func (hr *HashRing) GetServer(key string) *Server {
 	return hr.Servers[serverID]
 }
 
-func (hr *HashRing) Merge(other *HashRing) bool {
-	e := true
+func (hr *HashRing) Merge(other *HashRing) (bool, bool, bool) {
+	server_added := false
+	server_down := false
+	// e := true
+
 	for _, server := range hr.Servers {
 		copy := other.Servers[server.URL]
 		if copy == nil {
-			e = false
+			// e = false
+			server_added = true
 			hr.AddServer(server)
-		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) || server.RS != copy.RS {
-			e = false
+		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) {
+			// e = false
+			server_down = true
 			hr.GetServer(server.URL).SetStatus(copy.Up)
-			hr.GetServer(server.URL).SetRebalancingState(max(server.RS, copy.RS))
 		}
 	}
 	for _, server := range other.Servers {
 		copy := hr.Servers[server.URL]
 		if copy == nil {
-			e = false
+			// e = false
+			server_added = true
 			hr.AddServer(server)
-		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) || server.RS != copy.RS {
-			e = false
+		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) {
+			// e = false
+			server_down = true
 			hr.GetServer(server.URL).SetStatus(copy.Up)
-			hr.GetServer(server.URL).SetRebalancingState(max(server.RS, copy.RS))
 		}
 	}
 
-	return e
+	return server_added || server_down, server_added, server_down
 }
 
 func (hr *HashRing) SelectRandom(fanout int) []*Server {
