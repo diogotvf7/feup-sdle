@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"encoding/gob"
-	"fmt"
 	"log"
 	"math/rand"
 	"sdle/src/crdts"
@@ -54,6 +53,9 @@ func (hr *HashRing) GetReplicas() int {
 
 func (hr *HashRing) ReadyStateQuorum(state int) bool {
 	for _, server := range hr.Servers {
+		if server.RS == 2 && state == 1 {
+			continue
+		}
 		if server.RS != state {
 			return false
 		}
@@ -127,11 +129,9 @@ func (hr *HashRing) Merge(other *HashRing) bool {
 	for _, server := range hr.Servers {
 		copy := other.Servers[server.URL]
 		if copy == nil {
-			fmt.Sprintln("[1] Não tinha a cópia")
 			e = false
 			hr.AddServer(server)
 		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) || server.RS != copy.RS {
-			fmt.Sprintln("[2] Não tinha a cópia")
 			e = false
 			hr.GetServer(server.URL).SetStatus(copy.Up)
 			hr.GetServer(server.URL).SetRebalancingState(max(server.RS, copy.RS))
@@ -140,7 +140,6 @@ func (hr *HashRing) Merge(other *HashRing) bool {
 	for _, server := range other.Servers {
 		copy := hr.Servers[server.URL]
 		if copy == nil {
-			fmt.Sprintln("[2] Não tinha a cópia")
 			e = false
 			hr.AddServer(server)
 		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) || server.RS != copy.RS {
@@ -155,12 +154,18 @@ func (hr *HashRing) Merge(other *HashRing) bool {
 
 func (hr *HashRing) SelectRandom(fanout int) []*Server {
 	selected := []*Server{}
-	rand.New(rand.NewSource(time.Now().Unix()))
-	for i := 0; i < fanout; i++ {
-		random := rand.Intn(len(hr.SortedHashes))
+	seen := make(map[string]bool)
+	r := rand.New(rand.NewSource(time.Now().Unix()))
+
+	for len(selected) < fanout && len(seen) < len(hr.SortedHashes) {
+		random := r.Intn(len(hr.SortedHashes))
 		hash := hr.SortedHashes[random]
 		name := hr.ServersByHash[hash]
-		selected = append(selected, hr.Servers[name])
+
+		if !seen[name] {
+			selected = append(selected, hr.Servers[name])
+			seen[name] = true
+		}
 	}
 	return selected
 }
@@ -237,7 +242,7 @@ func (hr *HashRing) GetServersHashes() map[uint64]string {
 	return hr.ServersByHash
 }
 
-func (hr *HashRing) ToString() string {
+func (hr *HashRing) String() string {
 	str := ""
 	for _, sv := range hr.Servers {
 		str += " " + sv.String()

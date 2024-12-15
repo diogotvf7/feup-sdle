@@ -10,7 +10,9 @@ import (
 	"sdle/src/database"
 	"sdle/src/server"
 	. "sdle/src/utils"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pebbe/zmq4"
@@ -360,7 +362,7 @@ func listen_to_router(cl *controller.ServerController) {
 }
 
 func send_gossip(cl *controller.ServerController) {
-	LOG("send_gossip", cl.GetOHashRing().ToString())
+	// LOG("send_gossip", cl.GetOHashRing().String())
 	res := make([]bool, FANOUT)
 	var wg sync.WaitGroup
 	for cl.IsInfected() {
@@ -374,11 +376,12 @@ func send_gossip(cl *controller.ServerController) {
 
 				socket, _ := cl.GetSockets().Ctx.NewSocket(zmq4.REQ)
 				defer socket.Close()
-				socket.SetRcvtimeo(2000 * time.Millisecond)
+				socket.SetRcvtimeo(2 * time.Second)
 
 				URL := fmt.Sprintf("tcp://127.0.0.1:%d", s.Port+GOSSIP_OFFSET)
 				if err := socket.Connect(URL); err != nil {
-					fmt.Printf("Error connecting to %d: %v\n", s.Port+GOSSIP_OFFSET, err)
+					LOG("ERROR", fmt.Sprintf("1. Error connecting to %d: %v\n", s.Port+GOSSIP_OFFSET, err))
+
 				}
 
 				if _, err := socket.SendMessage(cl.GetOHashRing().Serialize()); err != nil {
@@ -463,6 +466,12 @@ func cron_job(cl *controller.ServerController) {
 		now := time.Now()
 		seconds := now.Second()
 
+		if seconds%2 == 0 {
+			cl.LockHashRing()
+			LOG("Hashring", cl.GetOHashRing().String())
+			cl.UnlockHashRing()
+		}
+
 		if seconds%10 == 0 {
 			fmt.Print("\n\n")
 			cl.SetInfected(true)
@@ -485,8 +494,6 @@ func listen_to_rebalance(cl *controller.ServerController) {
 		routingID := msg[0]
 		message := msg[1]
 
-		LOG("Rebalance", fmt.Sprintf("Received message: %s", routingID))
-
 		sl, err := Deserialize([]byte(message))
 		if err != nil {
 			LOG("ERROR", fmt.Sprintf("Error deserializing message: %v", err))
@@ -504,15 +511,47 @@ func listen_to_rebalance(cl *controller.ServerController) {
 	}
 }
 
-func send_rebalance(cl *controller.ServerController, sl *crdts.ShoppingList) bool {
+func send_rebalance(cl *controller.ServerController, s *server.Server, sl *crdts.ShoppingList) bool {
 	LOG("send_rebalance")
+	if s.Port == cl.GetSockets().Port {
+		return true
+	}
 
-	if _, err := cl.GetSockets().RD.SendMessage(Serialize(sl)); err != nil {
+	for _, server := range cl.GetOHashRing().Servers {
+		dealer_socket := cl.GetSockets().RDS[server.Port]
+		if server.Port == cl.GetSockets().Port || dealer_socket != nil {
+			continue
+		}
+
+		dealer_socket, err := cl.GetSockets().Ctx.NewSocket(zmq4.DEALER)
+		if err != nil {
+			LOG("ERROR", fmt.Sprintf("Error creating socket: %v", err))
+			return false
+		}
+
+		URL := GetURL(server.Port + REBALANCE_ROUTER_OFFSET)
+		if err := dealer_socket.Connect(URL); err != nil {
+			LOG("ERROR", fmt.Sprintf("2. Error connecting to %d: %v", server.Port+REBALANCE_ROUTER_OFFSET, err))
+			return false
+		}
+
+		cl.LockSockets()
+		cl.GetSockets().RDS[server.Port] = dealer_socket
+		cl.UnlockSockets()
+	}
+
+	socket, ok := cl.GetSockets().RDS[s.Port]
+	if !ok {
+		LOG("ERROR", fmt.Sprintf("Error getting socket for %d", s.Port))
+		return false
+	}
+
+	if _, err := socket.SendMessage(Serialize(sl)); err != nil {
 		LOG("ERROR", fmt.Sprintf("Error sending message: %v", err))
 		return false
 	}
 
-	msg, err := cl.GetSockets().RD.RecvMessage(0)
+	msg, err := socket.RecvMessage(0)
 	if err != nil {
 		LOG("ERROR", fmt.Sprintf("Error receiving message: %v", err))
 		return false
@@ -528,9 +567,9 @@ func send_rebalance(cl *controller.ServerController, sl *crdts.ShoppingList) boo
 }
 
 func rebalance(cl *controller.ServerController) {
-	LOG("rebalance")
 	var wg sync.WaitGroup
 
+	LOG("Rebalance", fmt.Sprintf("Rebalancing %d lists", len(cl.GetServerCart())))
 	for _, list := range cl.GetServerCart() {
 		prefered_list, _ := cl.GetUHashRing().GetServersLists(list)
 
@@ -538,128 +577,180 @@ func rebalance(cl *controller.ServerController) {
 			wg.Add(1)
 			go func(s *server.Server) {
 				defer wg.Done()
-				LOG("Rebalance", fmt.Sprintf("Sending to %d", s.Port))
+				LOG("Rebalance", fmt.Sprintf("Sending to %d", s.Port+REBALANCE_DEALER_OFFSET))
 
-				if !send_rebalance(cl, list) {
-					LOG("Rebalance", fmt.Sprintf("Failed to send to %d", s.Port))
+				if !send_rebalance(cl, s, list) {
+					LOG("Rebalance", fmt.Sprintf("Failed to send to %d", s.Port+REBALANCE_DEALER_OFFSET))
+				} else {
+					LOG("Rebalance", fmt.Sprintf("Sent to %d with success", s.Port+REBALANCE_DEALER_OFFSET))
 				}
 			}(s)
 		}
 	}
 	wg.Wait()
 
-	cl.LockHashRing()
-	cl.GetOHashRing().GetOwner().RS = 2
-	cl.UnlockHashRing()
+	LOG("DEBUG", cl.GetOHashRing().String())
+	// cl.LockHashRing()
+	// cl.GetOHashRing().GetOwner().RS = 2
+	// cl.UnlockHashRing()
+}
+
+func request_state_confirmation(cl *controller.ServerController, s *server.Server, state int) bool {
+	LOG("request_state_confirmation", fmt.Sprintf("Requesting state confirmation from %d", s.Port))
+	socket, err := cl.GetSockets().Ctx.NewSocket(zmq4.REQ)
+	if err != nil {
+		LOG("ERROR", fmt.Sprintf("Error creating socket: %v", err))
+		return false
+	}
+	defer socket.Close()
+
+	URL := GetURL(s.Port + STATE_CONFIRM_OFFSET)
+	if err := socket.Connect(URL); err != nil {
+		LOG("ERROR", fmt.Sprintf("3. Error connecting to %d: %v", s.Port+STATE_CONFIRM_OFFSET, err))
+		return false
+	}
+
+	message := fmt.Sprintf("%d", state)
+	if _, err := socket.SendMessage(message); err != nil {
+		LOG("ERROR", fmt.Sprintf("Error sending message: %v", err))
+		return false
+	}
+
+	ack, err := socket.RecvMessage(0)
+	if err != nil {
+		LOG("ERROR", fmt.Sprintf("Error receiving message: %v", err))
+		return false
+	} else if ack[0] != "ACK" {
+		LOG("ERROR", fmt.Sprintf("Received %s from %d", ack[0], s.Port))
+		return false
+	}
+
+	LOG("request_state_confirmation", fmt.Sprintf("Received ACK from %d", s.Port))
+	return true
+}
+
+func listen_to_state_confirmation(cl *controller.ServerController) {
+	LOG("listen_to_state_confirmation")
+
+	for {
+		msg, err := cl.GetSockets().SC.RecvMessage(0)
+		if err != nil {
+			LOG("ERROR", fmt.Sprintf("Error receiving message: %v", err))
+			continue
+		}
+
+		state, err := strconv.Atoi(msg[0])
+		if err != nil {
+			LOG("ERROR", fmt.Sprintf("Error converting message to int: %v", err))
+			cl.GetSockets().SC.SendMessage("NACK")
+			continue
+		}
+
+		cl.LockHashRing()
+		if cl.GetOHashRing().ReadyStateQuorum(state) {
+			// if cl.GetOHashRing().GetOwner().RS == state {
+			cl.GetSockets().SC.SendMessage("ACK")
+		} else {
+			cl.GetSockets().SC.SendMessage("NACK")
+		}
+		cl.UnlockHashRing()
+	}
 }
 
 func rebalance_state_machine(cl *controller.ServerController) {
 	LOG("rebalance_state_machine")
-	rebalance_state := 0
+	rebalance_state := 1
+	max_retries := 5               // Maximum number of retries
+	retry_delay := time.Second * 2 // Delay between retries
+
 	for {
 		switch rebalance_state {
-		case 0:
-			cl.LockHashRing()
-			if cl.GetOHashRing().ReadyStateQuorum(1) {
-				rebalance_state = 1
-			}
-			cl.UnlockHashRing()
 		case 1:
+			ack_quorum := int32(len(cl.GetOHashRing().Servers) - 1)
+
+			// Retry logic for level 1
 			for {
-				rebalance(cl)
-				if cl.GetOHashRing().ReadyStateQuorum(2) {
-					rebalance_state = 2
+				ack_count := collect_acks(cl, ack_quorum, 1, max_retries, retry_delay)
+				if ack_count >= ack_quorum {
+					LOG("Rebalance", "Achieved ready state quorum : level 1")
 					break
 				}
+				LOG("Rebalance", "Retrying for level 1 quorum")
 			}
+
+			rebalance(cl)
+			rebalance_state = 2
+			cl.LockHashRing()
+			cl.GetOHashRing().GetOwner().RS = 2
+			cl.UnlockHashRing()
 		case 2:
-			LOG("Rebalance", "Finished rebalancing")
+			ack_quorum := int32(len(cl.GetOHashRing().Servers) - 1)
+
+			// Retry logic for level 2
+			for {
+				ack_count := collect_acks(cl, ack_quorum, 2, max_retries, retry_delay)
+				if ack_count >= ack_quorum {
+					LOG("Rebalance", "Achieved ready state quorum : level 2")
+					break
+				}
+				LOG("Rebalance", "Retrying for level 2 quorum")
+			}
+
+			cl.LockHashRing()
 			cl.SynchHashRing()
+			cl.UnlockHashRing()
 			rebalance_state = 0
 		default:
 		}
 	}
 }
 
-// func rebalance(cl *controller.ServerController) {
-// 	LOG("rebalance")
-// 	var wg sync.WaitGroup
+func collect_acks(cl *controller.ServerController, ack_quorum int32, state int, max_retries int, retry_delay time.Duration) int32 {
+	var ack_count int32 = 0
+	var wg sync.WaitGroup // WaitGroup to synchronize all goroutines
 
-// 	for key, list := range cl.GetServerCart() {
-// 		wg.Add(1)
+	for _, s := range cl.GetOHashRing().Servers {
+		if s.Port != cl.GetSockets().Port {
+			wg.Add(1) // Increment the WaitGroup counter
 
-// 		LOG("Rebalance", fmt.Sprintf("Sending Key: %s", key))
+			// Launch a goroutine for each server
+			go func(server *server.Server) {
+				defer wg.Done() // Decrement the counter when the goroutine completes
+				retries := 0
 
-// 		go func(key string, list *crdts.ShoppingList) {
-// 			defer wg.Done()
+				for retries < max_retries {
+					if request_state_confirmation(cl, server, state) {
+						atomic.AddInt32(&ack_count, 1)
+						return // Stop retrying if an ACK is received
+					} else {
+						LOG("Rebalance", fmt.Sprintf("NACK received from server %d, retrying...", server.Port))
+						retries++
+						time.Sleep(retry_delay)
+					}
+				}
 
-// 			prefered_list, _ := cl.GetUHashRing().GetServersLists(list)
-// 			var innerWg sync.WaitGroup
+				LOG("Rebalance", fmt.Sprintf("Max retries reached for server %d", server.Port))
+			}(s)
+		}
+	}
 
-// 			for _, s := range prefered_list {
-// 				innerWg.Add(1)
-// 				go func(s *server.Server) {
-// 					defer innerWg.Done()
-// 					LOG("Rebalance", fmt.Sprintf("Sending to %d", s.Port))
-
-// 					socket, _ := cl.GetSockets().Ctx.NewSocket(zmq4.REQ)
-// 					defer socket.Close()
-// 					socket.SetRcvtimeo(2000 * time.Millisecond)
-
-// 					URL := GetURL(s.Port + REBALANCE_OFFSET)
-// 					if err := socket.Connect(URL); err != nil {
-// 						fmt.Printf("Error connecting to %d: %v\n", s.Port+REBALANCE_OFFSET, err)
-// 						return
-// 					}
-
-// 					if _, err := socket.SendMessage(Serialize(list)); err != nil {
-// 						log.Printf("Error sending message to %d: %v", s.Port+REBALANCE_OFFSET, err)
-// 						return
-// 					}
-
-// 					msg, err := socket.RecvMessage(0)
-// 					if err != nil {
-// 						fmt.Printf("Error receiving response from %d: %v\n", s.Port+REBALANCE_OFFSET, err)
-// 						return
-// 					}
-
-// 					fmt.Printf("Response from %d: %v\n", s.Port+REBALANCE_OFFSET, msg)
-// 				}(s)
-// 			}
-
-// 			innerWg.Wait()
-
-// 			ownerInList := false
-// 			for _, server := range prefered_list {
-// 				if server.Port == cl.GetOHashRing().Owner {
-// 					ownerInList = true
-// 					break
-// 				}
-// 			}
-// 			if !ownerInList {
-// 				cl.GetServerDatabaseController().DeleteList(key)
-// 			}
-// 		}(key, list)
-// 	}
-
-// 	wg.Wait()
-
-// 	cl.GetOHashRing().GetServer(GetURL(cl.GetSockets().Port)).RS = 2
-// }
+	wg.Wait() // Wait for all goroutines to finish
+	return atomic.LoadInt32(&ack_count)
+}
 
 func main() {
 	port := flag.Int("port", 5500, "Port number to use for the app")
 	flag.Parse()
 	fmt.Println(*port)
 
-	sv := server.NewServer(*port, fmt.Sprintf("tcp://127.0.0.1:%d", *port))
+	sv := server.NewServer(*port, GetURL(*port))
 
 	// Ports for inner communication between the servers
-	var gossipAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+GOSSIP_OFFSET)
-	var rebalanceRouterAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+REBALANCE_ROUTER_OFFSET)
-	var rebalanceDealerAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+REBALANCE_DEALER_OFFSET)
-	var repSlAddr string = fmt.Sprintf("tcp://*:%d", *port+SL_OUT_OFFSET)
-	var pubAddr string = fmt.Sprintf("tcp://127.0.0.1:%d", *port+ROUTER_OUT_OFFSET)
+	var gossipAddr string = GetURL(*port + GOSSIP_OFFSET)
+	var rebalanceRouterAddr string = GetURL(*port + REBALANCE_ROUTER_OFFSET)
+	var stateConfirmationAddr string = GetURL(*port + STATE_CONFIRM_OFFSET)
+	var repSlAddr string = GetURL(*port + SL_OUT_OFFSET)
+	var pubAddr string = GetURL(*port + ROUTER_OUT_OFFSET)
 
 	config, err := LoadConfig("../../config.json")
 	if err != nil {
@@ -669,7 +760,7 @@ func main() {
 	hr := server.NewHashRing(sv, len(config.ServerPorts), 4)
 	hr.AddServer(sv)
 	for _, node := range config.ServerPorts {
-		server := server.NewServer(node, fmt.Sprintf("tcp://127.0.0.1:%d", node))
+		server := server.NewServer(node, GetURL(node))
 		hr.AddServer(server)
 	}
 
@@ -682,8 +773,8 @@ func main() {
 	rr, _ := context.NewSocket(zmq4.ROUTER)
 	defer rr.Close()
 
-	rd, _ := context.NewSocket(zmq4.DEALER)
-	defer rd.Close()
+	ss, _ := context.NewSocket(zmq4.REP)
+	defer ss.Close()
 
 	rl, _ := context.NewSocket(zmq4.REP)
 	defer rl.Close()
@@ -705,11 +796,11 @@ func main() {
 	}
 
 	if err := rr.Bind(rebalanceRouterAddr); err != nil {
-		fmt.Println("Error connecting:", err)
+		fmt.Println("Error binding:", err)
 	}
 
-	if err := rd.Connect(rebalanceDealerAddr); err != nil {
-		fmt.Println("Error connecting:", err)
+	if err := ss.Bind(stateConfirmationAddr); err != nil {
+		fmt.Println("Error binding:", err)
 	}
 
 	if err := repSl.Bind(repSlAddr); err != nil {
@@ -726,7 +817,7 @@ func main() {
 		log.Fatalf("Failed to connect to the database: %v", err)
 	}
 
-	sr_info := controller.NewServerSockets(*port, context, gossip, rr, rd, rl, pub, hr, repSl)
+	sr_info := controller.NewServerSockets(*port, context, gossip, rr, ss, rl, pub, hr, repSl)
 	controller, err := controller.NewServerController(db, sr_info, hr)
 	if err != nil {
 		log.Fatalf("Failed to connect to the database: %v", err)
@@ -738,8 +829,9 @@ func main() {
 	go cron_job(controller)
 	go listen_to_gossip(controller)
 	go send_gossip(controller)
-	// go listen_to_rebalance(controller)
+	go listen_to_rebalance(controller)
 	go rebalance_state_machine(controller)
+	go listen_to_state_confirmation(controller)
 
 	select {}
 }

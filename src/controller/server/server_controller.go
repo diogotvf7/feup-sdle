@@ -17,8 +17,10 @@ type ServerSockets struct {
 	Gossip *zmq4.Socket
 	// Rebalance Router
 	RR *zmq4.Socket
-	// Rebalance Dealer
-	RD *zmq4.Socket
+	// Rebalance Dealer Sockets
+	RDS map[int]*zmq4.Socket
+	// State confirmation
+	SC *zmq4.Socket
 	//Socket to Receive Messages from the router
 	Rl *zmq4.Socket
 	//Sockets to Receive Shoppings Lists from other servers
@@ -27,14 +29,15 @@ type ServerSockets struct {
 	Pub *zmq4.Socket
 }
 
-func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, rr *zmq4.Socket, rd *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
+func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, rr *zmq4.Socket, sc *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
 	hr *server.HashRing, repSl *zmq4.Socket) *ServerSockets {
 	return &ServerSockets{
 		Port:   port,
 		Ctx:    ctx,
 		Gossip: in,
 		RR:     rr,
-		RD:     rd,
+		SC:     sc,
+		RDS:    make(map[int]*zmq4.Socket),
 		Rl:     rl,
 		Pub:    pub,
 		RepSl:  repSl,
@@ -44,7 +47,9 @@ func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, rr *zmq4.Soc
 type ServerController struct {
 	dbController *database.DatabaseController
 	cart         map[string]*crdts.ShoppingList
-	ssoc         *ServerSockets
+
+	ssoc    *ServerSockets
+	mu_ssoc sync.Mutex
 
 	ohr   *server.HashRing
 	uhr   *server.HashRing
@@ -66,12 +71,21 @@ func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, h
 		dbController:    db,
 		cart:            cart,
 		ssoc:            ssoc,
+		mu_ssoc:         sync.Mutex{},
 		ohr:             hr,
 		mu_hr:           sync.Mutex{},
 		infected:        true,
 		mu_i:            sync.Mutex{},
 		rebalance_state: 0,
 	}, nil
+}
+
+func (c *ServerController) LockSockets() {
+	c.mu_ssoc.Lock()
+}
+
+func (c *ServerController) UnlockSockets() {
+	c.mu_ssoc.Unlock()
 }
 
 func (c *ServerController) SynchHashRing() {

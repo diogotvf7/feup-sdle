@@ -51,14 +51,14 @@ func (s *Server) SetRebalancingState(state int) {
 
 func (s *Server) String() string {
 	status := ""
-	if s.RS == 1 {
+	if !s.Up {
+		status += " \033[91m✗\033[39m"
+	} else if s.RS == 1 {
 		status += " \033[94m↺\033[39m"
 	} else if s.RS == 2 {
 		status += " \033[92m☯\033[39m"
 	} else if s.Up {
 		status += " \033[92m✓\033[39m"
-	} else {
-		status += " \033[91m✗\033[39m"
 	}
 
 	return fmt.Sprintf("[%d%s]", s.Port, status)
