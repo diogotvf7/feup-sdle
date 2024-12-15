@@ -23,7 +23,7 @@ type SyncResult struct {
 
 const (
 	W = 2
-	R = 2
+	R = 1
 )
 
 const FANOUT = 3
@@ -33,7 +33,7 @@ func listen_to_nodes(cl *controller.ServerController) {
 	for {
 		msg, err := sr.RepSl.RecvMessageBytes(0)
 		if err != nil {
-			sr.RepSl.Send("NACK", 0)
+			sr.RepSl.Send("NACK", 0) 
 			continue
 		}
 
@@ -60,18 +60,6 @@ func listen_to_nodes(cl *controller.ServerController) {
 			} else {
 				sr.RepSl.SendMessage([]byte("NACK"))
 			}
-		} else if operation == "writeHinted" {
-			fmt.Println("Received a message of type writeHinted")
-			sl, err := utils.Deserialize(msg[1])
-			if err != nil {
-				sr.RepSl.Send("NACK", 0)
-			}
-			sl.Hint = -1
-			if err = cl.UpdateServerDatabase(sl); err != nil {
-				sr.RepSl.Send("NACK", 0)
-			}
-			sr.RepSl.SendMessage("ACK")
-			fmt.Println("ACK SENT NO WRITEHINTED")
 		}
 	}
 }
@@ -142,6 +130,7 @@ func write_operation(cl *controller.ServerController, preference_list []*server.
 				return
 			}
 		}
+		fmt.Printf("Unable to proceed with write operation, as quorum value was not reached with a value of %d when the minimum defined was %d\n", write_quorum, W)
 		sr.Rl.SendMessage([]byte("NACK"))
 		return
 	}
@@ -174,7 +163,7 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 	}
 
 	if !check_quorum(len(sls), R) {
-		fmt.Println("Quorum not reached")
+		//fmt.Println("Quorum not reached")
 		for _, server := range unprefered_list {
 			if server.Port != sr.Port {
 				go sync_read_to_replicas(client_sl.Id, server, c, sr.Ctx)
@@ -206,7 +195,7 @@ func read_operation(cl *controller.ServerController, preference_list []*server.S
 			log.Printf("Error sending message back to the client: %v", err)
 		}
 	} else {
-		fmt.Printf("Read operation was unable to be achieve as read_quorum fell short with a value of %d\n", len(sls))
+		//fmt.Printf("Read operation was unable to be achieve as read_quorum fell short with a value of %d\n", len(sls))
 		if _, err := sr.Rl.SendMessage([]byte("NACK")); err != nil {
 			log.Printf("Error sending acknowledgment: %v", err)
 		}
@@ -259,7 +248,7 @@ func sync_read_to_replicas(id string, server *server.Server, c chan *crdts.Shopp
 		c <- nil
 	} else {
 		if string(response[0]) == "NACK" {
-			fmt.Println("Received nack from the server. The server requested does not have the list")
+			//fmt.Println("Received nack from the server. The server requested does not have the list")
 			c <- nil
 		} else {
 			response_cl, err := utils.Deserialize(response[0])
@@ -278,8 +267,8 @@ func sync_merged_read(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.C
 		return
 	}
 
-	req_temp.SetRcvtimeo(2000 * time.Millisecond)
-	req_temp.SetSndtimeo(2000 * time.Millisecond)
+	req_temp.SetRcvtimeo(4000 * time.Millisecond)
+	req_temp.SetSndtimeo(4000 * time.Millisecond)
 
 	port := server.Port
 	req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", port + utils.RCV_MERGED_READ))
@@ -355,9 +344,8 @@ func checkForHintedShoppingLists(cl *controller.ServerController, ctx *zmq4.Cont
 				}
 
 				req_temp.SetRcvtimeo(9000 * time.Millisecond)
-				req_temp.SetSndtimeo(9000 * time.Millisecond)
 
-				err = req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", sl.Hint+2))
+				err = req_temp.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", sl.Hint+utils.WRITE_HINTED))
 				if err != nil {
 					req_temp.Close()
 					continue
@@ -372,7 +360,7 @@ func checkForHintedShoppingLists(cl *controller.ServerController, ctx *zmq4.Cont
 				response, err := req_temp.RecvMessage(0)
 				if err != nil {
 					req_temp.Close()
-					fmt.Println("Timeout in writehinted")
+					//fmt.Println("Timeout in writehinted")
 					continue
 				}
 
@@ -470,6 +458,32 @@ func send_gossip(cl *controller.ServerController) {
 		if utils.AllTrue(res) {
 			cl.SetInfected(false)
 		}
+	}
+}
+
+func listen_to_write_hinted(cl *controller.ServerController){
+	in, _ := cl.GetSockets().Ctx.NewSocket(zmq4.REP)
+	defer in.Close()
+	URL := fmt.Sprintf("tcp://127.0.0.1:%d", cl.GetSockets().Port + utils.WRITE_HINTED)
+	if err := in.Bind(URL) ; err != nil {
+		return
+	}
+	for {
+		msg, err := in.RecvMessageBytes(0)
+		if err != nil {
+			in.Send("NACK", 0)
+		}
+	
+		sl, err := utils.Deserialize(msg[1])
+		if err != nil {
+			in.Send("NACK", 0)
+		}
+		sl.Hint = -1
+	
+		if err = cl.UpdateServerDatabase(sl); err != nil {
+			in.Send("NACK", 0)
+		}
+		in.SendMessage("ACK")
 	}
 }
 
@@ -596,6 +610,7 @@ func main() {
 	go listen_to_router(controller)
 	go listen_to_nodes(controller)
 	go checkForHintedShoppingLists(controller, context)
+	go listen_to_write_hinted(controller)
 	go cron_job(controller)
 	go listen_to_gossip(controller)
 	go send_gossip(controller)

@@ -37,8 +37,8 @@ func main() {
 		log.Fatalf("Failed to create Req socket: %v", err)
 	}
 	defer socket.Close()
-	socket.SetRcvtimeo(5000 * time.Millisecond)
-	socket.SetSndtimeo(5000 * time.Millisecond)
+	socket.SetRcvtimeo(6000 * time.Millisecond)
+	socket.SetSndtimeo(6000 * time.Millisecond)
 
 	background, err := context.NewSocket(zmq4.REQ)
 	if err != nil {

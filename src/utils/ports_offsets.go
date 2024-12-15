@@ -14,3 +14,5 @@ const GOSSIP_OUT_OFFSET = 1
 const SL_OUT_OFFSET = 2
 const ROUTER_OUT_OFFSET = 3
 const RCV_MERGED_READ = 4
+const WRITE_HINTED = 7
+
