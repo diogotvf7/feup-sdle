@@ -689,7 +689,6 @@ func main() {
 	// Ports for inner communication between the servers
 	var gossipAddr string = GetURL(*port + GOSSIP_OFFSET)
 	var rebalanceRouterAddr string = GetURL(*port + REBALANCE_ROUTER_OFFSET)
-	var stateConfirmationAddr string = GetURL(*port + STATE_CONFIRM_OFFSET)
 	var repSlAddr string = GetURL(*port + SL_OUT_OFFSET)
 
 	config, err := utils.LoadConfig("../../config.json")
@@ -733,10 +732,6 @@ func main() {
 	}
 
 	if err := rr.Bind(rebalanceRouterAddr); err != nil {
-		fmt.Println("Error binding:", err)
-	}
-
-	if err := ss.Bind(stateConfirmationAddr); err != nil {
 		fmt.Println("Error binding:", err)
 	}
 
