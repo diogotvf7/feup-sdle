@@ -19,7 +19,7 @@ type Controller struct {
 	view         *view.CLIView
 	Cart         map[string]*crdts.ShoppingList
 	soc          *zmq4.Socket
-	bck		 	 *zmq4.Socket
+	bck          *zmq4.Socket
 	rm           *router.RouterMngr
 	userId       string
 	ctx          *zmq4.Context
@@ -37,7 +37,7 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 		view:         view,
 		Cart:         cart,
 		soc:          soc,
-		bck:          bck,	
+		bck:          bck,
 		rm:           rm,
 		userId:       userId,
 		ctx:          ctx,
@@ -47,7 +47,6 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 func (c *Controller) GetDbController() *database.DatabaseController {
 	return c.dbController
 }
-
 
 func (c *Controller) doesListExist(id string) bool {
 	if _, exists := c.Cart[id]; exists {
@@ -335,7 +334,11 @@ func (c *Controller) writeToServer(sl *crdts.ShoppingList) error {
 func (c *Controller) readFromServer(sl *crdts.ShoppingList, background bool) (*crdts.ShoppingList, error) {
 
 	var socket *zmq4.Socket
-	if (background) { socket = c.bck } else { socket = c.soc }
+	if background {
+		socket = c.bck
+	} else {
+		socket = c.soc
+	}
 
 	if socket == nil {
 		return nil, fmt.Errorf("socket is not initialized")
@@ -365,15 +368,23 @@ func (c *Controller) readFromServer(sl *crdts.ShoppingList, background bool) (*c
 }
 
 func (c *Controller) unblockSocket(background bool) {
-	
-	if !background { c.soc.Close() } else {c.bck.Close()}
-	
+
+	if !background {
+		c.soc.Close()
+	} else {
+		c.bck.Close()
+	}
+
 	new_soc, _ := c.ctx.NewSocket(zmq4.REQ)
 	new_soc.SetRcvtimeo(5000 * time.Millisecond)
 	new_soc.SetSndtimeo(5000 * time.Millisecond)
-	
-	if !background {c.soc = new_soc } else {c.bck = new_soc}
-	
+
+	if !background {
+		c.soc = new_soc
+	} else {
+		c.bck = new_soc
+	}
+
 	if err := c.rm.SetNewSocket(new_soc, background); err != nil {
 		fmt.Println(err)
 	}

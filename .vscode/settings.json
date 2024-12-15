@@ -4,5 +4,6 @@
         "compare": "cpp",
         "random": "cpp",
         "format": "cpp"
-    }
+    },
+    "makefile.configureOnOpen": false
 }
