@@ -13,9 +13,12 @@ import (
 type ServerSockets struct {
 	Port int
 	Ctx  *zmq4.Context
-	//Sockets to Gossip
-	In  *zmq4.Socket
-	Out *zmq4.Socket
+	// Receive Gossip from HashRing
+	Gossip *zmq4.Socket
+	// Rebalance Router
+	RR *zmq4.Socket
+	// Rebalance Dealer
+	RD *zmq4.Socket
 	//Socket to Receive Messages from the router
 	Rl *zmq4.Socket
 	//Sockets to Receive Shoppings Lists from other servers
@@ -24,16 +27,17 @@ type ServerSockets struct {
 	Pub *zmq4.Socket
 }
 
-func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, out *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
+func NewServerSockets(port int, ctx *zmq4.Context, in *zmq4.Socket, rr *zmq4.Socket, rd *zmq4.Socket, rl *zmq4.Socket, pub *zmq4.Socket,
 	hr *server.HashRing, repSl *zmq4.Socket) *ServerSockets {
 	return &ServerSockets{
-		Port:  port,
-		Ctx:   ctx,
-		In:    in,
-		Out:   out,
-		Rl:    rl,
-		Pub:   pub,
-		RepSl: repSl,
+		Port:   port,
+		Ctx:    ctx,
+		Gossip: in,
+		RR:     rr,
+		RD:     rd,
+		Rl:     rl,
+		Pub:    pub,
+		RepSl:  repSl,
 	}
 }
 
@@ -42,11 +46,14 @@ type ServerController struct {
 	cart         map[string]*crdts.ShoppingList
 	ssoc         *ServerSockets
 
-	hr    *server.HashRing
+	ohr   *server.HashRing
+	uhr   *server.HashRing
 	mu_hr sync.Mutex
 
 	infected bool
 	mu_i     sync.Mutex
+
+	rebalance_state int
 }
 
 func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, hr *server.HashRing) (*ServerController, error) {
@@ -56,21 +63,41 @@ func NewServerController(db *database.DatabaseController, ssoc *ServerSockets, h
 	}
 
 	return &ServerController{
-		dbController: db,
-		cart:         cart,
-		ssoc:         ssoc,
-		hr:           hr,
+		dbController:    db,
+		cart:            cart,
+		ssoc:            ssoc,
+		ohr:             hr,
+		mu_hr:           sync.Mutex{},
+		infected:        true,
+		mu_i:            sync.Mutex{},
+		rebalance_state: 0,
 	}, nil
 }
 
+func (c *ServerController) SynchHashRing() {
+	c.mu_hr.Lock()
+	c.ohr = c.uhr.Copy()
+	c.mu_hr.Unlock()
+}
+
+func (c *ServerController) SetReadyToRebalance() {
+	c.mu_hr.Lock()
+	c.rebalance_state = 1
+	c.ohr.GetOwner().SetRebalancingState(1)
+	c.uhr = c.ohr.Copy()
+	c.mu_hr.Unlock()
+}
+
 func (c *ServerController) IsInfected() bool {
+	c.mu_i.Lock()
+	defer c.mu_i.Unlock()
 	return c.infected
 }
 
 func (c *ServerController) SetInfected(infected bool) {
 	c.mu_i.Lock()
+	defer c.mu_i.Unlock()
 	c.infected = infected
-	c.mu_i.Unlock()
 }
 
 func (c *ServerController) LockHashRing() {
@@ -89,8 +116,12 @@ func (c *ServerController) GetServerCart() map[string]*crdts.ShoppingList {
 	return c.cart
 }
 
-func (c *ServerController) GetHashRing() *server.HashRing {
-	return c.hr
+func (c *ServerController) GetOHashRing() *server.HashRing {
+	return c.ohr
+}
+
+func (c *ServerController) GetUHashRing() *server.HashRing {
+	return c.uhr
 }
 
 func (c *ServerController) GetSockets() *ServerSockets {

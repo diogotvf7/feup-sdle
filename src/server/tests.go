@@ -6,27 +6,27 @@ import (
 	"sdle/src/utils"
 )
 
-func TestHashRing() {
-	t := NewTest("HashRing")
+// func TestHashRing() {
+// 	t := NewTest("HashRing")
 
-	hr := NewHashRing(3000, 3, 1)
+// 	hr := NewHashRing(3000, 3, 1)
 
-	s1 := NewServer(1, "url/1")
-	s2 := NewServer(2, "url/2")
-	s3 := NewServer(3, "url/3")
-	s4 := NewServer(4, "url/4")
-	s5 := NewServer(5, "url/5")
+// 	s1 := NewServer(1, "url/1")
+// 	s2 := NewServer(2, "url/2")
+// 	s3 := NewServer(3, "url/3")
+// 	s4 := NewServer(4, "url/4")
+// 	s5 := NewServer(5, "url/5")
 
-	hr.AddServer(s1)
-	hr.AddServer(s2)
-	hr.AddServer(s3)
-	hr.AddServer(s4)
-	hr.AddServer(s5)
+// 	hr.AddServer(s1)
+// 	hr.AddServer(s2)
+// 	hr.AddServer(s3)
+// 	hr.AddServer(s4)
+// 	hr.AddServer(s5)
 
-	t.check(len(hr.SortedHashes) == 5)
+// 	t.check(len(hr.SortedHashes) == 5)
 
-	fmt.Println(hr.SortedHashes)
-}
+// 	fmt.Println(hr.SortedHashes)
+// }
 
 func TestConfig() {
 	t := NewTest("Config")

@@ -25,7 +25,6 @@ type Controller struct {
 }
 
 func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr, userId string, ctx *zmq4.Context) (*Controller, error) {
-
 	cart, err := createInitialCart(db)
 	if err != nil {
 		view.DisplayError(err)

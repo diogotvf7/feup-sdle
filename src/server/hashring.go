@@ -31,14 +31,14 @@ const (
  * on the ring making it easier to add and remove servers from the ring
  */
 type HashRing struct {
-	Owner         int
+	Owner         *Server
 	Servers       map[string]*Server
 	SortedHashes  []uint64
 	ServersByHash map[uint64]string
 	Replicas      int
 }
 
-func NewHashRing(owner int, replicas int, fanout int) *HashRing {
+func NewHashRing(owner *Server, replicas int, fanout int) *HashRing {
 	return &HashRing{
 		Owner:         owner,
 		Servers:       make(map[string]*Server),
@@ -46,6 +46,31 @@ func NewHashRing(owner int, replicas int, fanout int) *HashRing {
 		ServersByHash: make(map[uint64]string),
 		Replicas:      replicas,
 	}
+}
+
+func (hr *HashRing) GetReplicas() int {
+	return hr.Replicas
+}
+
+func (hr *HashRing) ReadyStateQuorum(state int) bool {
+	for _, server := range hr.Servers {
+		if server.RS != state {
+			return false
+		}
+	}
+	return true
+}
+
+func (hr *HashRing) GetOwner() *Server {
+	return hr.Owner
+}
+
+func (hr *HashRing) Copy() *HashRing {
+	newHr := NewHashRing(hr.Owner, hr.Replicas, len(hr.Servers))
+	for _, server := range hr.Servers {
+		newHr.AddServer(server.Copy())
+	}
+	return newHr
 }
 
 /**
@@ -105,10 +130,11 @@ func (hr *HashRing) Merge(other *HashRing) bool {
 			fmt.Sprintln("[1] Não tinha a cópia")
 			e = false
 			hr.AddServer(server)
-		} else if server.Status != copy.Status && server.LastUpdate.Before(copy.LastUpdate) {
+		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) || server.RS != copy.RS {
 			fmt.Sprintln("[2] Não tinha a cópia")
 			e = false
-			hr.GetServer(server.URL).SetStatus(copy.Status)
+			hr.GetServer(server.URL).SetStatus(copy.Up)
+			hr.GetServer(server.URL).SetRebalancingState(max(server.RS, copy.RS))
 		}
 	}
 	for _, server := range other.Servers {
@@ -117,9 +143,10 @@ func (hr *HashRing) Merge(other *HashRing) bool {
 			fmt.Sprintln("[2] Não tinha a cópia")
 			e = false
 			hr.AddServer(server)
-		} else if server.Status != copy.Status && server.LastUpdate.Before(copy.LastUpdate) {
+		} else if server.Up != copy.Up && server.LastSeen.Before(copy.LastSeen) || server.RS != copy.RS {
 			e = false
-			hr.GetServer(server.URL).SetStatus(copy.Status)
+			hr.GetServer(server.URL).SetStatus(copy.Up)
+			hr.GetServer(server.URL).SetRebalancingState(max(server.RS, copy.RS))
 		}
 	}
 
@@ -160,9 +187,10 @@ func DeserializeHashRing(data string) (*HashRing, error) {
 	return &hr, nil
 }
 
+// AllUp - checks if all servers are up
 func (hr *HashRing) AllUp() bool {
 	for _, server := range hr.Servers {
-		if !server.Status {
+		if !server.Up {
 			return false
 		}
 	}
@@ -212,11 +240,7 @@ func (hr *HashRing) GetServersHashes() map[uint64]string {
 func (hr *HashRing) ToString() string {
 	str := ""
 	for _, sv := range hr.Servers {
-		if sv.Status {
-			str += " [" + sv.String() + " \033[92m✓\033[39m] "
-		} else {
-			str += " [" + sv.String() + " \033[91m✗\033[39m] "
-		}
+		str += " " + sv.String()
 	}
 	return str
 }
