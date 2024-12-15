@@ -233,6 +233,7 @@ func sync_read_to_replicas(id string, server *server.Server, c chan *crdts.Shopp
 	if err != nil {
 		c <- nil
 	}
+	defer req_temp.Close()
 
 	req_temp.SetRcvtimeo(2000 * time.Millisecond)
 	req_temp.SetSndtimeo(2000 * time.Millisecond)
@@ -260,7 +261,7 @@ func sync_read_to_replicas(id string, server *server.Server, c chan *crdts.Shopp
 			c <- response_cl
 		}
 	}
-	req_temp.Close()
+
 }
 
 func sync_merged_read(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.Context) {
@@ -268,6 +269,7 @@ func sync_merged_read(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.C
 	if err != nil {
 		return
 	}
+	defer req_temp.Close()
 
 	req_temp.SetRcvtimeo(4000 * time.Millisecond)
 	req_temp.SetSndtimeo(4000 * time.Millisecond)
@@ -280,7 +282,7 @@ func sync_merged_read(sl *crdts.ShoppingList, server *server.Server, ctx *zmq4.C
 	}
 
 	req_temp.RecvMessageBytes(0)
-	req_temp.Close()
+
 }
 
 func rcv_merged_read(cl *controller.ServerController) {
@@ -353,7 +355,7 @@ func checkForHintedShoppingLists(cl *controller.ServerController, ctx *zmq4.Cont
 
 				if _, err := req_temp.SendMessage("writeHinted", Serialize(sl)); err != nil {
 					req_temp.Close()
-					fmt.Println("Unalbe to send message in writeHinted")
+					fmt.Println("Unable to send message in writeHinted")
 					continue
 				}
 
@@ -394,16 +396,19 @@ func listen_to_router(cl *controller.ServerController) {
 		// }
 
 		if operation == "write" {
+			cl.LockWrite()
 			write_operation(cl, prefered_list, unprefered_list, client_sl)
+			cl.UnlockWrite()
 		} else if operation == "read" {
+			cl.LockWrite()
 			read_operation(cl, prefered_list, unprefered_list, client_sl)
+			cl.UnlockWrite()
 		}
-
 	}
 }
 
 func send_gossip(cl *controller.ServerController) {
-	LOG("send_gossip", cl.GetHashRing().String())
+	LOG(fmt.Sprintf("%d send_gossip", cl.GetHashRing().GetOwner().Port), cl.GetHashRing().String())
 	res := make([]bool, FANOUT)
 	var wg sync.WaitGroup
 	for cl.IsInfected() {
@@ -446,7 +451,7 @@ func send_gossip(cl *controller.ServerController) {
 				} else { // Received a message that is not an ACK, there are updates to the hash ring that need to be merged
 					rhr, err := server.DeserializeHashRing(msg[0])
 					if err != nil {
-						log.Fatalf("error deserializing message: %v", err)
+						log.Fatalf("1. error deserializing message: %v", err)
 					}
 
 					cl.SetNeedsRebalance(true)
@@ -503,7 +508,7 @@ func listen_to_gossip(cl *controller.ServerController) {
 
 		rhr, err := server.DeserializeHashRing(msg[0])
 		if err != nil {
-			log.Fatalf("error deserializing message: %v", err)
+			log.Fatalf("2. error deserializing message: %v", err)
 		}
 
 		cl.LockHashRing()
@@ -611,6 +616,7 @@ func send_rebalance(cl *controller.ServerController, s *server.Server, sl *crdts
 			LOG("ERROR", fmt.Sprintf("Error creating socket: %v", err))
 			return false
 		}
+		defer dealer_socket.Close()
 
 		URL := GetURL(server.Port + REBALANCE_ROUTER_OFFSET)
 		if err := dealer_socket.Connect(URL); err != nil {
