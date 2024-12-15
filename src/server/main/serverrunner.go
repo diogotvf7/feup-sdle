@@ -412,7 +412,9 @@ func send_gossip(cl *controller.ServerController) {
 	res := make([]bool, FANOUT)
 	var wg sync.WaitGroup
 	for cl.IsInfected() {
+		cl.LockHashRing() // TEST
 		selected_servers := cl.GetHashRing().SelectRandom(FANOUT)
+		cl.UnlockHashRing() // TEST
 		// LOG(fmt.Sprintf("Snd gossip : %d ➡️", cl.GetSockets().Port), fmt.Sprintf("%v", selected_servers))
 
 		for i, s := range selected_servers {
@@ -446,7 +448,9 @@ func send_gossip(cl *controller.ServerController) {
 						return
 					}
 				} else if string(msg[0]) == "ACK" { // Received an ACK
+					cl.LockHashRing() // TEST
 					cl.GetHashRing().GetServer(s.URL).SetStatus(true)
+					cl.UnlockHashRing() // TEST
 					res[i] = true
 				} else { // Received a message that is not an ACK, there are updates to the hash ring that need to be merged
 					rhr, err := server.DeserializeHashRing(msg[0])
@@ -546,17 +550,19 @@ func cron_job(cl *controller.ServerController) {
 		// 	LOG("Hashring", cl.GetHashRing().String())
 		// 	cl.UnlockHashRing()
 		// }
-		if seconds%5 == 0 {
+		if seconds%3 == 0 {
 			go func() {
+				cl.LockHashRing()
 				for _, server := range cl.GetHashRing().Servers {
 					if !server.Up && time.Since(server.LastSeen) > 10*time.Second {
-						cl.LockHashRing()
-						cl.GetHashRing().RemoveServer(server)
-						cl.UnlockHashRing()
-						cl.SetNeedsRebalance(true)
+						if cl.GetHashRing().GetServer(server.URL) != nil {
+							cl.GetHashRing().RemoveServer(server)
+							cl.SetNeedsRebalance(true)
+						}
 						send_gossip(cl)
 					}
 				}
+				cl.UnlockHashRing()
 			}()
 		}
 
@@ -605,6 +611,7 @@ func send_rebalance(cl *controller.ServerController, s *server.Server, sl *crdts
 		return true
 	}
 
+	cl.LockHashRing() // TEST
 	for _, server := range cl.GetHashRing().Servers {
 		dealer_socket := cl.GetSockets().RDS[server.Port]
 		if server.Port == cl.GetSockets().Port || dealer_socket != nil {
@@ -628,6 +635,7 @@ func send_rebalance(cl *controller.ServerController, s *server.Server, sl *crdts
 		cl.GetSockets().RDS[server.Port] = dealer_socket
 		cl.UnlockSockets()
 	}
+	cl.UnlockHashRing() // TEST
 
 	socket, ok := cl.GetSockets().RDS[s.Port]
 	if !ok {
@@ -662,7 +670,9 @@ func rebalance(cl *controller.ServerController) {
 			LOG("Rebalance", fmt.Sprintf("Rebalancing %d lists", len(cl.GetServerCart())))
 			var wg sync.WaitGroup
 			for _, list := range cl.GetServerCart() {
+				cl.LockHashRing() // TEST
 				prefered_list, _ := cl.GetHashRing().GetServersLists(list)
+				cl.UnlockHashRing() // TEST
 
 				for _, s := range prefered_list {
 					wg.Add(1)
