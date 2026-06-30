@@ -17,14 +17,15 @@ import (
 type Controller struct {
 	dbController *database.DatabaseController
 	view         *view.CLIView
-	cart         map[string]*crdts.ShoppingList
+	Cart         map[string]*crdts.ShoppingList
 	soc          *zmq4.Socket
+	bck          *zmq4.Socket
 	rm           *router.RouterMngr
 	userId       string
 	ctx          *zmq4.Context
 }
 
-func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, rm *router.RouterMngr, userId string, ctx *zmq4.Context) (*Controller, error) {
+func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq4.Socket, bck *zmq4.Socket, rm *router.RouterMngr, userId string, ctx *zmq4.Context) (*Controller, error) {
 
 	cart, err := createInitialCart(db)
 	if err != nil {
@@ -34,8 +35,9 @@ func NewController(db *database.DatabaseController, view *view.CLIView, soc *zmq
 	return &Controller{
 		dbController: db,
 		view:         view,
-		cart:         cart,
+		Cart:         cart,
 		soc:          soc,
+		bck:          bck,
 		rm:           rm,
 		userId:       userId,
 		ctx:          ctx,
@@ -46,12 +48,8 @@ func (c *Controller) GetDbController() *database.DatabaseController {
 	return c.dbController
 }
 
-func (c *Controller) GetCart() map[string]*crdts.ShoppingList {
-	return c.cart
-}
-
 func (c *Controller) doesListExist(id string) bool {
-	if _, exists := c.cart[id]; exists {
+	if _, exists := c.Cart[id]; exists {
 		return true
 	}
 	return false
@@ -78,7 +76,7 @@ func (c *Controller) addList(args string) {
 	}
 
 	sl := crdts.NewShoppingList(listName, c.userId)
-	c.cart[sl.Id] = sl
+	c.Cart[sl.Id] = sl
 
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' created successfully\n", listName))
@@ -110,7 +108,7 @@ func (c *Controller) joinList(args string) {
 	}
 
 	sl := crdts.ImportShoppingList(listName, id, c.userId)
-	c.cart[sl.Id] = sl
+	c.Cart[sl.Id] = sl
 
 	c.dbController.AddList(listName, sl)
 	c.view.DisplayMessage(fmt.Sprintf("Shopping list '%s' joined successfully", listName))
@@ -139,9 +137,9 @@ func (c *Controller) getListInfo(args string) {
 	if !c.doesListExist(id) {
 		return
 	}
-	new_sl := c.ProcessCloudRead(c.cart[id])
+	new_sl := c.ProcessCloudRead(c.Cart[id], false)
 	if new_sl != nil {
-		c.cart[id] = new_sl
+		c.Cart[id] = new_sl
 		c.dbController.UpdateListInfo(listName, new_sl)
 	}
 	products, err := c.dbController.ReadListProducts(listName)
@@ -195,12 +193,12 @@ func (c *Controller) addProduct(args string) {
 		c.view.DisplayError(err)
 		return
 	}
-	c.cart[id].Add(productName, quantity)
+	c.Cart[id].Add(productName, quantity)
 
-	c.dbController.UpdateListInfo(listName, c.cart[id])
+	c.dbController.UpdateListInfo(listName, c.Cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' added to list '%s' with quantity %d.\n", productName, listName, quantity))
 
-	c.ProcessCloudUpdate(c.cart[id])
+	c.ProcessCloudUpdate(c.Cart[id])
 }
 
 func (c *Controller) deleteProduct(args string) {
@@ -223,11 +221,11 @@ func (c *Controller) deleteProduct(args string) {
 		return
 	}
 
-	c.cart[id].Remove(productName)
-	c.dbController.UpdateListInfo(listName, c.cart[id])
+	c.Cart[id].Remove(productName)
+	c.dbController.UpdateListInfo(listName, c.Cart[id])
 	c.view.DisplayMessage(fmt.Sprintf("Product '%s' successfully deleted from list '%s'.\n", productName, listName))
 
-	c.ProcessCloudUpdate(c.cart[id])
+	c.ProcessCloudUpdate(c.Cart[id])
 }
 
 func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
@@ -256,16 +254,16 @@ func (c *Controller) changeProdQuantity(args string, isIncrement bool) {
 	}
 
 	if isIncrement {
-		c.cart[id].Increment(productName, quantity)
-		c.dbController.UpdateListInfo(listName, c.cart[id])
+		c.Cart[id].Increment(productName, quantity)
+		c.dbController.UpdateListInfo(listName, c.Cart[id])
 		c.view.DisplayMessage(fmt.Sprintf("Product '%s' quantity incremented to %d in list '%s'.\n", productName, quantity, listName))
 	} else {
-		c.cart[id].Decrement(productName, quantity)
-		c.dbController.UpdateListInfo(listName, c.cart[id])
+		c.Cart[id].Decrement(productName, quantity)
+		c.dbController.UpdateListInfo(listName, c.Cart[id])
 		c.view.DisplayMessage(fmt.Sprintf("Product '%s' quantity decremented to %d in list '%s'.\n", productName, quantity, listName))
 	}
 
-	c.ProcessCloudUpdate(c.cart[id])
+	c.ProcessCloudUpdate(c.Cart[id])
 }
 
 func createInitialCart(db *database.DatabaseController) (map[string]*crdts.ShoppingList, error) {
@@ -290,17 +288,19 @@ func (c *Controller) ProcessCloudUpdate(sl *crdts.ShoppingList) {
 	}
 }
 
-func (c *Controller) ProcessCloudRead(sl *crdts.ShoppingList) *crdts.ShoppingList {
+func (c *Controller) ProcessCloudRead(sl *crdts.ShoppingList, background bool) *crdts.ShoppingList {
 	var merged_sl *crdts.ShoppingList
 
 	//Check if router is online
 	if c.rm.IsOnline() {
 		var err error
-		merged_sl, err = c.readFromServer(sl)
+		merged_sl, err = c.readFromServer(sl, background)
 		//Timeout reading from the server
 		if err != nil {
-			c.view.DisplayError(err)
-			c.view.DisplayMessage("Reading locally")
+			if !background {
+				c.view.DisplayError(err)
+				c.view.DisplayMessage("Reading locally")
+			}
 			return nil
 		} else {
 			return merged_sl
@@ -317,12 +317,13 @@ func (c *Controller) writeToServer(sl *crdts.ShoppingList) error {
 	}
 	if _, err := c.soc.SendMessage("write", utils.Serialize(sl)); err != nil {
 		fmt.Println("Errei no primeiro")
+		c.unblockSocket(false)
 		return fmt.Errorf("failed sending the data to the socket: %w", err)
 	}
 	var server_feedback []string
 	var err error
 	if server_feedback, err = c.soc.RecvMessage(0); err != nil {
-		c.unblockSocket()
+		c.unblockSocket(false)
 		return fmt.Errorf("timeout to receive response from the server: %w", err)
 	}
 
@@ -330,18 +331,28 @@ func (c *Controller) writeToServer(sl *crdts.ShoppingList) error {
 	return nil
 }
 
-func (c *Controller) readFromServer(sl *crdts.ShoppingList) (*crdts.ShoppingList, error) {
-	if c.soc == nil {
+func (c *Controller) readFromServer(sl *crdts.ShoppingList, background bool) (*crdts.ShoppingList, error) {
+
+	var socket *zmq4.Socket
+	if background {
+		socket = c.bck
+	} else {
+		socket = c.soc
+	}
+
+	if socket == nil {
 		return nil, fmt.Errorf("socket is not initialized")
 	}
-	if _, err := c.soc.SendMessage("read", utils.Serialize(sl)); err != nil {
+
+	if _, err := socket.SendMessage("read", utils.Serialize(sl)); err != nil {
+		c.unblockSocket(background)
 		return nil, fmt.Errorf("failed sending the data to the socket: %w", err)
 	}
 
 	var server_feedback [][]byte
-	server_feedback, err := c.soc.RecvMessageBytes(0) // Declare err here
+	server_feedback, err := socket.RecvMessageBytes(0) // Declare err here
 	if err != nil {
-		c.unblockSocket()
+		c.unblockSocket(background)
 		return nil, fmt.Errorf("timeout to receive response from the server: %w", err)
 	}
 
@@ -353,19 +364,28 @@ func (c *Controller) readFromServer(sl *crdts.ShoppingList) (*crdts.ShoppingList
 	if err != nil {
 		return nil, fmt.Errorf("failed to deserialize server response: %w", err)
 	}
-
-	/* fmt.Println("MY CLIENT IS RECEIVING THIS:")
-	fmt.Println(mergedList.String()) */
 	return mergedList, nil
 }
 
-func (c *Controller) unblockSocket() {
-	c.soc.Close()
+func (c *Controller) unblockSocket(background bool) {
+
+	if !background {
+		c.soc.Close()
+	} else {
+		c.bck.Close()
+	}
+
 	new_soc, _ := c.ctx.NewSocket(zmq4.REQ)
 	new_soc.SetRcvtimeo(5000 * time.Millisecond)
 	new_soc.SetSndtimeo(5000 * time.Millisecond)
-	c.soc = new_soc
-	if err := c.rm.SetNewSocket(new_soc); err != nil {
+
+	if !background {
+		c.soc = new_soc
+	} else {
+		c.bck = new_soc
+	}
+
+	if err := c.rm.SetNewSocket(new_soc, background); err != nil {
 		fmt.Println(err)
 	}
 }

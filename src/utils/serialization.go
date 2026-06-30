@@ -20,17 +20,16 @@ func Serialize(sl *crdts.ShoppingList) []byte {
 }
 
 func Deserialize(msg []byte) (*crdts.ShoppingList, error) {
-    shoppingList := &crdts.ShoppingList{}
-    
-    buffer := bytes.NewBuffer(msg)
-    decoder := gob.NewDecoder(buffer)
-    
-    err := decoder.Decode(shoppingList)
-    if err != nil {
-		fmt.Println("Error deserializing")
-        return nil, err
-    }
+	shoppingList := &crdts.ShoppingList{}
 
-    return shoppingList, nil
+	buffer := bytes.NewBuffer(msg)
+	decoder := gob.NewDecoder(buffer)
+
+	err := decoder.Decode(shoppingList)
+	if err != nil {
+		LOG("ERROR", fmt.Sprintf("Error deserializing: %v", err), " serialization.go:30")
+		return nil, err
+	}
+
+	return shoppingList, nil
 }
-

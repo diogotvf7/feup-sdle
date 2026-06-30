@@ -4,30 +4,36 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pebbe/zmq4"
 	"math/rand"
+
+	"github.com/pebbe/zmq4"
 )
 
 type RouterMngr struct {
 	currentRouter int
 	routers       []int
 	socket        *zmq4.Socket
+	bck           *zmq4.Socket
 	connected     bool
 	portOffset    int
 	visited       map[int]bool
 }
 
-func NewRouterMngr(routers []int, socket *zmq4.Socket, portOffset int) (*RouterMngr, error) {
+func NewRouterMngr(routers []int, socket *zmq4.Socket, bck *zmq4.Socket, portOffset int) (*RouterMngr, error) {
 
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	randomIndex := r.Intn(len(routers))
 	randomRouter := routers[randomIndex]
-	
-	fmt.Println(randomRouter)
+
+	fmt.Println("Connected to router : ", randomRouter)
 
 	if err := socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", randomRouter+portOffset)); err != nil {
 		return nil, fmt.Errorf("error connecting to router port")
 	}
+	if err := bck.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", randomRouter+portOffset)); err != nil {
+		return nil, fmt.Errorf("error connecting to router port")
+	}
+
 	visited := make(map[int]bool)
 	visited[randomRouter] = true
 
@@ -35,6 +41,7 @@ func NewRouterMngr(routers []int, socket *zmq4.Socket, portOffset int) (*RouterM
 		currentRouter: randomRouter,
 		routers:       routers,
 		socket:        socket,
+		bck:           bck,
 		connected:     false,
 		portOffset:    portOffset,
 		visited:       visited,
@@ -53,9 +60,14 @@ func (rm *RouterMngr) SetConnectionStatus(status bool) {
 	rm.connected = status
 }
 
-func (rm *RouterMngr) SetNewSocket(soc *zmq4.Socket) error {
-	rm.socket = soc
-	if err := rm.socket.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter+rm.portOffset)); err != nil {
+func (rm *RouterMngr) SetNewSocket(soc *zmq4.Socket, background bool) error {
+	if !background {
+		rm.socket = soc
+	} else {
+		rm.bck = soc
+	}
+
+	if err := soc.Connect(fmt.Sprintf("tcp://127.0.0.1:%d", rm.currentRouter+rm.portOffset)); err != nil {
 		return fmt.Errorf("error conencting new socket to the router")
 	}
 	return nil

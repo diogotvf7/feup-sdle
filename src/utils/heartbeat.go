@@ -11,7 +11,7 @@ import (
 
 const (
 	HEARTBEAT   = "HEARTBEAT"
-	TIMEOUT     = 4
+	TIMEOUT     = 2
 	PORT_OFFSET = 2
 )
 

@@ -2,7 +2,9 @@
 
 SESSION_NAME="gossip-test"
 
-tmux kill-session -t $SESSION_NAME
+if tmux has-session -t $SESSION_NAME 2>/dev/null; then
+    tmux kill-session -t $SESSION_NAME
+fi
 tmux new-session -d -s $SESSION_NAME
 
 tmux split-window -h
